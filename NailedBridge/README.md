@@ -47,3 +47,19 @@ The key and seven-day client certificate stay in nailed. Repeat with
 `bash NailedBridge/tls-test.sh` and import the fresh profile each time.
 Remove test profiles from Connect and use **Disable and Forget PIN** in
 Bridge when done. Neither operation removes the original nailed identity.
+
+## Local app and login item
+
+Quit Bridge from its menu first. Leave the token registered. With Xcode and
+existing development profiles for both targets on the test Mac, run
+`bash NailedBridge/install-local.sh TEAMID` from the repository root.
+Use the same team as the working Debug build. The script builds Release,
+verifies both signatures, installs to ~/Applications/NailedBridge.app and
+opens it. It refuses to replace an existing copy. This is a development
+build subject to profile expiration. It does not request provisioning updates.
+
+Check the registered fingerprint and repeat the TLS test without --init.
+Choose **Launch at Login** in the installed Bridge to opt in. Approve in
+System Settings if prompted. This applies only to Bridge. Configure upstream
+nailed separately or start it manually before testing. To stop automatic
+launch, turn off the same switch before quitting Bridge.

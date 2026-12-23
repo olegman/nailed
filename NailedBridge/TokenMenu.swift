@@ -4,10 +4,28 @@ import AppKit
 import CryptoKit
 import CryptoTokenKit
 import LocalAuthentication
+import ServiceManagement
+
+private final class LoginItem: ObservableObject {
+    @Published var status = SMAppService.mainApp.status
+
+    func setEnabled(_ enabled: Bool) throws {
+        let service = SMAppService.mainApp
+        defer { status = service.status }
+        if enabled { try service.register() }
+        else { try service.unregister() }
+        if service.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        }
+    }
+}
 
 struct TokenMenu: View {
+    @StateObject private var login = LoginItem()
+
     var body: some View {
         Text("Nailed Bridge")
+            .onAppear { login.status = SMAppService.mainApp.status }
         Button("Check nailed connection") {
             perform {
                 let version = try NailedClient.check()
@@ -20,6 +38,15 @@ struct TokenMenu: View {
         Button("Enable with Touch ID…") { perform(enable) }
         Button("Show Certificate…") { perform { try show(NailedClient.identity()) } }
         Button("Disable and Forget PIN…") { perform(disable) }
+        Divider()
+        if login.status == .requiresApproval {
+            Button("Review Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+        } else {
+            Toggle("Launch at Login", isOn: Binding(
+                get: { login.status == .enabled },
+                set: { enabled in perform { try login.setEnabled(enabled) } }
+            ))
+        }
         Divider()
         Button("Quit Nailed Bridge") { NSApp.terminate(nil) }
     }
