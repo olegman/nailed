@@ -5,7 +5,7 @@ import CryptoTokenKit
 @main
 @MainActor
 final class NailedLab: NSObject, NSApplicationDelegate {
-    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 350),
+    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 410),
                                   styleMask: [.titled, .closable, .miniaturizable],
                                   backing: .buffered, defer: false)
     private let input = NSSecureTextField()
@@ -13,10 +13,15 @@ final class NailedLab: NSObject, NSApplicationDelegate {
 
     private lazy var selector = NSSegmentedControl(labels: ["PIN", "Touch ID"], trackingMode: .selectOne,
                                                    target: self, action: #selector(changeMode))
+    private lazy var savedButtons = NSStackView(views: [
+        NSButton(title: "Save lab PIN with Touch ID", target: self, action: #selector(savePIN)),
+        NSButton(title: "Forget saved PIN", target: self, action: #selector(forgetPIN))
+    ])
     private var mode: LabIdentity.Mode { selector.selectedSegment == 1 ? .touch : .pin }
 
     @objc private func changeMode() {
         input.isHidden = mode == .touch
+        savedButtons.isHidden = input.isHidden
         refresh()
     }
 
@@ -30,7 +35,7 @@ final class NailedLab: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         window.title = "NailedLab"
         window.isReleasedWhenClosed = false
-        input.placeholderString = "New lab PIN (at least 8 characters)"
+        input.placeholderString = "Lab PIN only (existing to save, new to create)"
         selector.selectedSegment = 0
         let buttons = NSStackView(views: [
             NSButton(title: "Create test token", target: self, action: #selector(registerToken)),
@@ -38,10 +43,10 @@ final class NailedLab: NSObject, NSApplicationDelegate {
             NSButton(title: "Remove test token", target: self, action: #selector(removeToken))
         ])
         let stack = NSStackView(views: [NSTextField(labelWithString: "Disposable Secure Enclave identity · 7 days"),
-                                        selector, input, buttons, message])
+                                        selector, input, buttons, savedButtons, message])
         stack.orientation = .vertical
         stack.spacing = 16
-        stack.frame = NSRect(x: 20, y: 20, width: 500, height: 310)
+        stack.frame = NSRect(x: 20, y: 20, width: 500, height: 370)
         input.widthAnchor.constraint(equalToConstant: 470).isActive = true
         message.isSelectable = true
         message.preferredMaxLayoutWidth = 470
@@ -63,8 +68,46 @@ final class NailedLab: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Remove")
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         run {
+            if mode == .pin { try SavedPIN.forget(id: pinToken().id) }
             try driverConfig().removeTokenConfiguration(for: mode.rawValue)
             return "Lab token removed."
+        }
+    }
+
+    private func pinToken() throws -> (id: Data, blob: Data, publicKey: Data) {
+        guard mode == .pin,
+              let token = try driverConfig().tokenConfigurations[LabIdentity.Mode.pin.rawValue],
+              let blob = token.configurationData, !blob.isEmpty,
+              let cert = token.keychainItems.compactMap({ $0 as? TKTokenKeychainCertificate }).first,
+              let parsed = SecCertificateCreateWithData(nil, cert.data as CFData),
+              let pub = SecCertificateCopyKey(parsed) else { throw LabError.incompleteRegistration }
+        return (Data(SHA256.hash(data: cert.data)), blob, try LabIdentity.publicBytes(pub))
+    }
+
+    @objc private func savePIN() {
+        run {
+            let token = try pinToken()
+            var pin = Data(input.stringValue.utf8)
+            input.stringValue = ""
+            defer { pin.resetBytes(in: 0..<pin.count) }
+            let auth = try LabStore.context(mode: .pin, credential: pin)
+            defer { auth.invalidate() }
+            let digest = SHA256.hash(data: Data("NailedLab PIN check".utf8) + token.id)
+            let request = try SigningRequest(data: Data(digest), key: token.id, expected: token.id,
+                                             algorithm: .ecdsaSignatureDigestX962SHA256)
+            let sig = try LabStore.sign(request, blob: token.blob, context: auth, matching: token.publicKey)
+            let pub = try P256.Signing.PublicKey(x963Representation: token.publicKey)
+            guard try pub.isValidSignature(P256.Signing.ECDSASignature(derRepresentation: sig), for: digest)
+            else { throw TKError(.authenticationFailed) }
+            try SavedPIN.save(pin, id: token.id)
+            return "Saved lab PIN with Touch ID. " + (try check())
+        }
+    }
+
+    @objc private func forgetPIN() {
+        run {
+            try SavedPIN.forget(id: pinToken().id)
+            return "Saved PIN cleared. Test key and certificate unchanged."
         }
     }
 

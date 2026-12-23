@@ -94,12 +94,33 @@ biometryCurrentSet в Secure Enclave. Изменение набора отпеч
 тестовый ключ недоступным. Показ системного диалога из расширения и поведение
 клиента проверяются на реальном Mac.
 
+## Touch ID для существующего тестового PIN
+
+Только на домашнем Mac. Для обоих targets нужна подпись одной команды с общей
+группой Keychain из Lab.entitlements. Если Xcode не выдаёт профиль, остановись
+и проверь ошибку Signing. Не меняй Team и не отзывай сертификаты.
+
+1. Запусти обновлённый NailedLab. В режиме PIN нажми Check registration,
+   сохрани для сравнения SHA-256 сертификата NailedLab. Не создавай новый токен.
+2. Введи прежний тестовый PIN в NailedLab и нажми Save lab PIN with Touch ID.
+   После пробной подписи приложение добавит локальную запись в Keychain,
+   защищённую текущим набором отпечатков. Если запись уже есть, она не заменяется.
+   Сверь SHA-256. Ключ и сертификат остаются прежними.
+3. Выполни `bash tls-lab.sh` из CryptoTokenKit без флагов с этим SHA-256.
+   Импортируй свежий профиль под свободным именем, назначь сертификат NailedLab
+   (без суффикса TouchID). При Connect проверь запрос Touch ID и строку
+   `[NailedLab] Peer Connection Initiated`. Если запрошен PIN, отмени запрос.
+4. Для проверки отмены отклони Touch ID при следующей попытке. В этой попытке
+   не должно быть новой успешной аутентификации. Отключи клиент и останови сервер.
+5. В режиме PIN нажми Forget saved PIN. Повтори проверку со свежим профилем,
+   убедись, что вернулся запрос PIN. Не удаляй токен для очистки записи.
+
 ## Scope and checks
 
 The standalone project does not build or start the original nailed app. No PKCS#11
-socket, shared keychain group, production credentials or imported private keys.
+socket, production credentials or imported private keys.
 CTK configuration contains a device-bound Secure Enclave representation protected
-by an application password or the current biometric set. The extension discards its authentication context after
+by an application password or the current biometric set. Only the optional saved lab PIN uses a dedicated shared keychain group. The extension discards its authentication context after
 one signing attempt. Registration does not prove a third-party client can sign.
 
 From this directory, `bash build.sh` builds unsigned-for-distribution bundles only.

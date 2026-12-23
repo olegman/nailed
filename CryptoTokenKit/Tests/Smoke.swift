@@ -31,6 +31,11 @@ enum Smoke {
         precondition(touchItems[1].objectID as? Data != keyItem.objectID as? Data)
         let id = Data(SHA256.hash(data: der))
         precondition(keyItem.objectID as? Data == id && items[0].objectID as? Data == id)
+        let account = try SavedPIN.account(id)
+        let other = try SavedPIN.account(Data(SHA256.hash(data: touchDER)))
+        precondition(account != other && Data(base64Encoded: account) == id)
+        rejects { _ = try SavedPIN.account(Data()) }
+        rejects { _ = try LabStore.context(mode: .pin, credential: Data()) }
         let secret = P256.Signing.PrivateKey()
         let raw = secret.x963Representation
         let attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,

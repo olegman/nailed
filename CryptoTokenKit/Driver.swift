@@ -92,8 +92,19 @@ final class LabSession: TKTokenSession, TKTokenSessionDelegate {
                 throw TKError(.authenticationFailed)
             }
         }
-        guard let context else { throw TKError(.authenticationNeeded) }
-        defer { context.invalidate(); self.context = nil }
+        // CTK first tries the signature. Only a missing item requests manual PIN.
+        var signingContext = context
+        context = nil
+        if signingContext == nil {
+            do { signingContext = try SavedPIN.loadContext(id: id) }
+            catch {
+                let log = Logger(subsystem: LabIdentity.driverID, category: "SavedPIN")
+                log.error("Lab PIN lookup failed: \((error as NSError).code)")
+                throw TKError(.authenticationFailed)
+            }
+        }
+        guard let context = signingContext else { throw TKError(.authenticationNeeded) }
+        defer { context.invalidate() }
         do { return try LabStore.sign(request, blob: blob, context: context, matching: publicKey) }
         catch { throw TKError(.authenticationFailed) }
     }
