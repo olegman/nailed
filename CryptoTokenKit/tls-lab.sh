@@ -4,6 +4,7 @@ set -euo pipefail
 umask 077
 profile=NailedLab-TLS.ovpn
 case "${1:-}" in
+  --relay) prepare=no; profile=NailedXPC-Relay.ovpn ;;
   --debug) prepare=no; profile=NailedDebug.ovpn ;;
   --touch-id) prepare=no; profile=NailedLab-TouchID.ovpn ;;
   --prepare-only) prepare=yes ;;
@@ -20,7 +21,15 @@ fi
 read -r -p 'Client SHA-256: ' fingerprint
 [[ $fingerprint =~ ^([[:xdigit:]]{2}:){31}[[:xdigit:]]{2}$ ]] || { echo "Expected 32 colon-separated bytes"; exit 1; }
 lab=$(mktemp -d)
-trap 'rm -rf "$lab"' EXIT
+cleanup() {
+  if [[ -n ${server_pid:-} ]]; then
+    kill -TERM "$server_pid" 2>/dev/null || true
+    wait "$server_pid" || true
+  fi
+  rm -rf "$lab"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
 cd "$lab"
 cat > ca.cnf <<'CONFIG'
 [req]
@@ -64,4 +73,7 @@ open -R "$lab/$profile"
 "$vpn" --dev null --local 127.0.0.1 --port 49171 --proto tcp-server \
   --tls-server --dh none --cert server.pem --key server.key \
   --peer-fingerprint "$fingerprint" --remote-cert-tls client \
-  --data-ciphers AES-256-GCM --data-ciphers-fallback AES-256-GCM --verb 4
+  --data-ciphers AES-256-GCM --data-ciphers-fallback AES-256-GCM --verb 4 &
+server_pid=$!
+wait "$server_pid"
+server_pid=

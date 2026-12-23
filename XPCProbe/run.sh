@@ -5,12 +5,17 @@ cd "$(dirname "$0")"
 team=${1:-}
 [[ $team =~ ^[A-Z0-9]{10}$ ]] || { echo "Usage: bash run.sh TEAMID"; exit 2; }
 mode=${2:-extension}
-[[ $mode == extension || $mode == certificate ]] || exit 2
+[[ $mode == extension || $mode == certificate || $mode == relay ]] || exit 2
 root=$(mktemp -d)
 domain="gui/$(id -u)"
 service="$team.io.github.olegman.NailedXPC.ping"
 label="io.github.olegman.NailedXPC.$(uuidgen)"
 registered=0
+relay_id=
+if [[ $mode == relay ]]; then
+    fingerprint=${3:-}
+    [[ $fingerprint =~ ^([0-9A-F]{2}:){31}[0-9A-F]{2}$ ]] || { echo "Missing test certificate SHA-256"; exit 2; }
+fi
 unload() {
     if [[ $registered == 1 ]]; then
         if ! launchctl bootout "$domain/$label"; then
@@ -23,8 +28,23 @@ unload() {
 }
 cleanup() {
     if [[ -n ${source_pid:-} ]]; then wait "$source_pid" || true; fi
-    unload || return 1
+    if [[ -n ${tls_pid:-} ]]; then
+        kill -TERM "$tls_pid" 2>/dev/null || true
+        wait "$tls_pid" || true
+    fi
+    local failed=0
+    unload || failed=1
+    if [[ -n $relay_id && ${PLAN_ONLY:-0} != 1 ]]; then
+        if ! "$app/Contents/MacOS/NailedXPC" cleanup "$relay_id"; then
+            echo "Retry cleanup: '$app/Contents/MacOS/NailedXPC' cleanup '$relay_id'"
+            failed=1
+        else
+            echo "Temporary relay PIN and token cleared."
+        fi
+    fi
+    if [[ $failed != 0 ]]; then exit 1; fi
     rm -rf "$root"
+    if [[ ${PLAN_ONLY:-0} != 1 ]]; then echo "Test services unloaded."; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
@@ -75,8 +95,14 @@ run_one() {
     plutil -insert Label -string "$label" "$file"
     plutil -insert ProgramArguments -array "$file"
     plutil -insert ProgramArguments.0 -string "$app/Contents/MacOS/NailedXPC" "$file"
-    plutil -insert ProgramArguments.1 -string "probe" "$file"
-    plutil -insert ProgramArguments.2 -string "$kind" "$file"
+    if [[ $kind == relay ]]; then
+        plutil -insert ProgramArguments.1 -string relay "$file"
+        plutil -insert ProgramArguments.2 -string "$relay_id" "$file"
+        plutil -insert ProgramArguments.3 -string "$fingerprint" "$file"
+    else
+        plutil -insert ProgramArguments.1 -string "probe" "$file"
+        plutil -insert ProgramArguments.2 -string "$kind" "$file"
+    fi
     plutil -insert RunAtLoad -bool YES "$file"
     plutil -insert MachServices -dictionary "$file"
     /usr/libexec/PlistBuddy -c "Add :MachServices:$service bool true" "$file"
@@ -95,6 +121,31 @@ run_one() {
         if [[ -s $out ]]; then break; fi
         sleep 0.2
     done
+    if [[ $kind == relay ]]; then
+        if ! grep -q '^READY relay ' "$out"; then
+            cat "$out" "$root/$kind.err" 2>/dev/null || true
+            echo "STOP: relay unavailable"
+            return 1
+        fi
+        cat "$out"
+        echo "Import NailedXPC-Relay.ovpn, choose NailedXPC Relay, connect once."
+        bash ../CryptoTokenKit/tls-lab.sh --relay <<< "$fingerprint" >"$root/tls.log" 2>&1 &
+        tls_pid=$!
+        for ((i=0;i<290;i++)); do
+            if grep -Fq '[NailedDebug] Peer Connection Initiated' "$root/tls.log"; then break; fi
+            if grep -q '^STOP:' "$out" || ! kill -0 "$tls_pid" 2>/dev/null; then break; fi
+            sleep 1
+        done
+        cat "$out"
+        tail -18 "$root/tls.log"
+        if grep -q '^PASS: XPC relay verified' "$out" && grep -Fq '[NailedDebug] Peer Connection Initiated' "$root/tls.log"; then
+            echo "PASS: XPC relay + loopback TLS"
+        else
+            echo "STOP: both XPC signature and server handshake are required"
+            return 1
+        fi
+        return
+    fi
     if [[ -s $out ]]; then cat "$out"; else echo "TIMEOUT: $kind"; fi
     if [[ -s $root/$kind.err ]]; then tail -10 "$root/$kind.err"; fi
     unload
@@ -114,6 +165,16 @@ if [[ $mode == certificate && ${PLAN_ONLY:-0} != 1 ]]; then
         exit 1
     fi
 fi
+if [[ $mode == relay ]]; then
+    if [[ ${PLAN_ONLY:-0} == 1 ]]; then
+        relay_id="relay-$(uuidgen)"
+    else
+        grep -q '^PASS: sandbox control' "$root/control.out" || exit 1
+        relay_id="relay-$(uuidgen)"
+        echo "Manual cleanup if interrupted: '$app/Contents/MacOS/NailedXPC' cleanup '$relay_id'"
+        "$app/Contents/MacOS/NailedXPC" prepare "$relay_id" "$fingerprint"
+    fi
+fi
 run_one "$mode"
 if [[ -n ${source_pid:-} ]]; then
     status=0
@@ -129,4 +190,3 @@ if [[ -n ${source_pid:-} ]]; then
     fi
     echo "PASS: source and extension fingerprints match"
 fi
-if [[ ${PLAN_ONLY:-0} != 1 ]]; then echo "Test services unloaded."; fi

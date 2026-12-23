@@ -2,6 +2,7 @@
 import CryptoTokenKit
 import AppKit
 import Security
+import LocalAuthentication
 
 enum PublicSource {
     struct Failure: Error { let message: String }
@@ -17,9 +18,9 @@ enum PublicSource {
         return response.certificate
     }
 
-    static func fetch(team: String) throws -> Data {
+    static func withPeer(team: String, signing: Bool, action: (Int32) throws -> Data) throws -> Data {
         guard Probe.valid(team) else { throw Failure(message: "Invalid team") }
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent("NailedDebug-Cert.sock").path
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(signing ? "NailedDebug.sock" : "NailedDebug-Cert.sock").path
         var addr = sockaddr_un()
         let bytes = path.utf8CString
         guard bytes.count <= MemoryLayout.size(ofValue: addr.sun_path) else { throw Failure(message: "Test path too long") }
@@ -62,8 +63,20 @@ enum PublicSource {
         guard result == errSecSuccess else { throw Failure(message: "Unexpected socket peer") }
         var noPipe: Int32 = 1
         guard setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noPipe, 4) == 0 else { throw Failure(message: "Socket setup") }
-        let command = Array("{\"cmd\":\"CERTIFICATE\"}\n".utf8)
-        guard send(fd, command, command.count, 0) == command.count else { throw Failure(message: "Send failed") }
+        return try action(fd)
+    }
+
+    static func fetch(team: String, signing: Bool = false) throws -> Data {
+        try withPeer(team: team, signing: signing) { fd in
+            try parse(command(fd, ["cmd": "CERTIFICATE"]))
+        }
+    }
+
+    static func command(_ fd: Int32, _ fields: [String: String]) throws -> Data {
+        var line = try JSONSerialization.data(withJSONObject: fields) + Data([10])
+        defer { line.resetBytes(in: 0..<line.count) }
+        let count = line.withUnsafeBytes { send(fd, $0.baseAddress, $0.count, 0) }
+        guard count == line.count else { throw Failure(message: "Send failed") }
         var response = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
         let deadline = ProcessInfo.processInfo.systemUptime + 3
@@ -73,7 +86,7 @@ enum PublicSource {
             let count = recv(fd, &buffer, buffer.count, 0)
             guard count > 0 else { break }
             response.append(contentsOf: buffer.prefix(count))
-            if let end = response.firstIndex(of: 10) { return try parse(response.prefix(upTo: end)) }
+            if let end = response.firstIndex(of: 10) { return Data(response.prefix(upTo: end)) }
         }
         throw Failure(message: "Missing certificate response")
     }
@@ -137,6 +150,7 @@ final class Host: NSObject, NSXPCListenerDelegate {
     let id = Probe.prefix + UUID().uuidString
     let listener: NSXPCListener
     let team: String
+    var signer: RelaySigner?
     var passed = false
     var der: Data?
 
@@ -150,6 +164,12 @@ final class Host: NSObject, NSXPCListenerDelegate {
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         guard connection.effectiveUserIdentifier == geteuid() else { return false }
+        if let signer {
+            connection.exportedInterface = NSXPCInterface(with: RelayProtocol.self)
+            connection.exportedObject = signer
+            connection.resume()
+            return true
+        }
         connection.exportedInterface = NSXPCInterface(with: ProbeProtocol.self)
         connection.exportedObject = Exchange(id, der: der) { [weak self] in
             DispatchQueue.main.async { self?.passed = true }
@@ -163,6 +183,11 @@ final class Host: NSObject, NSXPCListenerDelegate {
 @main enum Main {
     static func main() {
         if CommandLine.arguments.contains("--register") { return }
+        if CommandLine.arguments.count >= 3, Relay.valid(CommandLine.arguments[2]), let team = Probe.team() {
+            do { try relayMode(CommandLine.arguments[1], instance: CommandLine.arguments[2], team: team) }
+            catch { print("STOP: \(error)"); exit(1) }
+            return
+        }
         guard CommandLine.arguments.dropFirst().first == "probe", let team = Probe.team()
         else { print("STOP: missing test flag or team"); return }
         NSApplication.shared.setActivationPolicy(.prohibited)
@@ -209,3 +234,175 @@ final class Host: NSObject, NSXPCListenerDelegate {
     }
 }
 #endif
+
+private typealias RelayError = PublicSource.Failure
+
+enum TemporaryPIN {
+    static func query(_ instance: String, team: String) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecUseDataProtectionKeychain: true,
+         kSecAttrAccessGroup: team + "." + Probe.host + ".RelayPIN",
+         kSecAttrService: Probe.host + ".one-shot", kSecAttrAccount: instance,
+         kSecAttrSynchronizable: false]
+    }
+
+    static func save(_ bytes: Data, instance: String, team: String) throws {
+        let auth = LAContext()
+        guard !bytes.isEmpty, bytes.count <= 255,
+              auth.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil),
+              auth.biometryType == .touchID,
+              let acl = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+                                                        .biometryCurrentSet, nil)
+        else { throw RelayError(message: "Check Touch ID and test PIN length") }
+        var item = query(instance, team: team)
+        item[kSecAttrAccessControl] = acl
+        item[kSecValueData] = bytes
+        let status = SecItemAdd(item as CFDictionary, nil)
+        guard status == errSecSuccess else { throw RelayError(message: "Temporary item OSStatus \(status)") }
+    }
+
+    static func remove(_ instance: String, team: String) throws {
+        let status = SecItemDelete(query(instance, team: team) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound
+        else { throw RelayError(message: "Cleanup OSStatus \(status)") }
+    }
+
+    static func consume(_ instance: String, team: String) throws -> Data {
+        let auth = LAContext()
+        defer { auth.invalidate() }
+        auth.localizedReason = "Approve one NailedDebug test signature through XPC"
+        auth.localizedFallbackTitle = ""
+        var item = query(instance, team: team)
+        item[kSecUseAuthenticationContext] = auth
+        item[kSecReturnData] = true
+        var value: CFTypeRef?
+        let status = SecItemCopyMatching(item as CFDictionary, &value)
+        guard status == errSecSuccess, let pin = value as? Data else {
+            throw RelayError(message: "Touch ID or Keychain OSStatus \(status)")
+        }
+        try remove(instance, team: team)
+        return pin
+    }
+}
+
+final class RelaySigner: NSObject, RelayProtocol {
+    let instance: String
+    let team: String
+    let der: Data
+    private let lock = NSLock()
+    private var used = false
+
+    init(instance: String, team: String, der: Data) {
+        self.instance = instance
+        self.team = team
+        self.der = der
+    }
+
+    func claim(_ id: String, digest: Data) -> Bool {
+        lock.withLock {
+            guard !used, id == instance, Relay.valid(id), digest.count == 32 else { return false }
+            used = true
+            return true
+        }
+    }
+
+    struct Response: Decodable { let ok: Bool; let signature: Data? }
+
+    func sign(_ id: String, digest: Data, reply: @escaping (Data) -> Void) {
+        guard claim(id, digest: digest) else { reply(Data()); return }
+        defer { fflush(stdout) }
+        do {
+            let signature = try PublicSource.withPeer(team: team, signing: true) { fd in
+                let source = try PublicSource.parse(PublicSource.command(fd, ["cmd":"CERTIFICATE"]))
+                guard source == der else {
+                    throw RelayError(message: "Unexpected test certificate")
+                }
+                var pin = try TemporaryPIN.consume(instance, team: team)
+                defer { pin.resetBytes(in: 0..<pin.count) }
+                guard let text = String(data: pin, encoding: .utf8), !text.isEmpty else {
+                    throw RelayError(message: "Invalid test PIN")
+                }
+                let login = try PublicSource.command(fd, ["cmd":"LOGIN", "pin":text])
+                guard try JSONDecoder().decode(Response.self, from: login).ok else {
+                    throw RelayError(message: "Debug login rejected")
+                }
+                let answer = try PublicSource.command(fd, ["cmd":"SIGN", "algorithm":"ECDSA",
+                                                            "digest":digest.base64EncodedString()])
+                let result = try JSONDecoder().decode(Response.self, from: answer)
+                guard result.ok, let sig = result.signature, Relay.verify(sig, digest, der: source)
+                else { throw RelayError(message: "Debug signing or verification failed") }
+                return sig
+            }
+            reply(signature)
+            print("PASS: XPC relay verified one NailedDebug signature")
+        } catch {
+            do { try TemporaryPIN.remove(instance, team: team) }
+            catch { print("STOP: temporary item cleanup failed") }
+            print("STOP: " + ((error as? RelayError)?.message ?? "Relay request failed"))
+            reply(Data())
+        }
+    }
+}
+
+@MainActor
+func relayMode(_ mode: String, instance: String, team: String) throws {
+    guard Relay.valid(instance), Probe.valid(team) else { throw TKError(.badParameter) }
+    if mode == "cleanup" {
+        try TemporaryPIN.remove(instance, team: team)
+        guard let driver = TKTokenDriver.Configuration.driverConfigurations[Probe.client]
+        else { throw TKError(.tokenNotFound) }
+        driver.removeTokenConfiguration(for: instance)
+        return
+    }
+    guard mode == "prepare" || mode == "relay" else { throw TKError(.badParameter) }
+    let der = try PublicSource.fetch(team: team, signing: true)
+    guard CommandLine.arguments.count == 4,
+          let fingerprint = Probe.fingerprint(der), Relay.validFingerprint(fingerprint), fingerprint == CommandLine.arguments[3],
+          let cert = SecCertificateCreateWithData(nil, der as CFData) else {
+        throw RelayError(message: "Expected the previous NailedDebug certificate")
+    }
+    if mode == "prepare" {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "NailedXPC • NailedDebug test PIN only"
+        alert.informativeText = "Use the existing home test PIN. Authorize one signature with Touch ID."
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: "Continue")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { throw TKError(.authenticationFailed) }
+        var pin = Data(field.stringValue.utf8)
+        field.stringValue = ""
+        defer { pin.resetBytes(in: 0..<pin.count) }
+        try TemporaryPIN.save(pin, instance: instance, team: team)
+        return
+    }
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let host = Host(team: team, expectedClient: Probe.client)
+    host.signer = RelaySigner(instance: instance, team: team, der: der)
+    host.listener.resume()
+    defer { host.listener.invalidate() }
+    guard let driver = TKTokenDriver.Configuration.driverConfigurations[Probe.client],
+          let certificate = TKTokenKeychainCertificate(certificate: cert, objectID: Data(instance.utf8)),
+          let key = TKTokenKeychainKey(certificate: cert, objectID: Data(instance.utf8))
+    else { throw TKError(.tokenNotFound) }
+    certificate.label = "NailedXPC Relay"
+    key.label = certificate.label
+    key.canSign = true
+    key.canDecrypt = false
+    key.canPerformKeyExchange = false
+    key.isSuitableForLogin = false
+    key.constraints = [NSNumber(value: TKTokenOperation.signData.rawValue): NSNumber(value: true)]
+    let config = driver.addTokenConfiguration(for: instance)
+    defer { driver.removeTokenConfiguration(for: instance) }
+    config.configurationData = Data(fingerprint.utf8)
+    config.keychainItems = [certificate, key]
+    print("READY relay " + fingerprint)
+    fflush(stdout)
+    let deadline = Date().addingTimeInterval(300)
+    while Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+    }
+    try TemporaryPIN.remove(instance, team: team)
+}

@@ -74,3 +74,28 @@ enum Probe {
         return "anchor apple generic and identifier \"\(id)\" and certificate leaf[subject.OU] = \"\(team)\""
     }
 }
+
+@objc(NailedRelayProtocol) protocol RelayProtocol {
+    func sign(_ instance: String, digest: Data, reply: @escaping (Data) -> Void)
+}
+
+enum Relay {
+    static let prefix = "relay-"
+    static func validFingerprint(_ value: String) -> Bool {
+        let fields = value.split(separator: ":", omittingEmptySubsequences: false)
+        return fields.count == 32 && fields.allSatisfy {
+            $0.utf8.count == 2 && $0.allSatisfy { $0.isASCII && $0.isHexDigit }
+        }
+    }
+    static func valid(_ instance: String) -> Bool {
+        instance.hasPrefix(prefix) && UUID(uuidString: String(instance.dropFirst(prefix.count))) != nil
+    }
+    static func verify(_ signature: Data, _ digest: Data, der: Data) -> Bool {
+        guard digest.count == 32, (8...72).contains(signature.count),
+              Probe.fingerprint(der) != nil,
+              let cert = SecCertificateCreateWithData(nil, der as CFData),
+              let key = SecCertificateCopyKey(cert) else { return false }
+        return SecKeyVerifySignature(key, .ecdsaSignatureDigestX962SHA256,
+                                     digest as CFData, signature as CFData, nil)
+    }
+}

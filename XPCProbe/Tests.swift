@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Security
 
 @main enum Tests {
@@ -9,6 +10,26 @@ import Security
             var requirement: SecRequirement?
             precondition(SecRequirementCreateWithString(Probe.requirement(id, team: team) as CFString, [], &requirement) == 0)
         }
+        let id = Relay.prefix + UUID().uuidString
+        let signer = RelaySigner(instance: id, team: team, der: Data())
+        let digest = Data(repeating: 5, count: 32)
+        precondition(!signer.claim("wrong", digest: digest))
+        precondition(!signer.claim(id, digest: Data()))
+        precondition(signer.claim(id, digest: digest))
+        precondition(!signer.claim(id, digest: digest))
+        precondition(!Relay.valid("relay-bad"))
+        precondition(Relay.validFingerprint(Array(repeating: "AB", count: 32).joined(separator: ":")))
+        precondition(!Relay.validFingerprint("AB"))
+        precondition(!Relay.verify(Data(), digest, der: Data()))
+        let key = P256.Signing.PrivateKey()
+        let der = try! LabCertificate.make(publicKey: key.publicKey.x963Representation, commonName: "NailedDebug") {
+            try key.signature(for: $0).derRepresentation
+        }
+        let hash = SHA256.hash(data: Data("relay-test".utf8))
+        let signature = try! key.signature(for: hash).derRepresentation
+        precondition(Relay.verify(signature, Data(hash), der: der))
+        precondition(!Relay.verify(signature, digest, der: der))
+        print("PASS: single-use authorization, instance and digest checks")
         var successes = 0
         let exchange = Exchange("test") { successes += 1 }
         exchange.ping("other") { precondition($0.isEmpty) }

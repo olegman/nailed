@@ -37,3 +37,30 @@ The XPC host checks the temporary Unix socket peer and requests CERTIFICATE.
 The extension parses the DER bytes, computes SHA-256 and returns the result.
 The script compares its receipt with the source fingerprint. This verifies
 transport only, not certificate trust, validity, key possession or TLS.
+
+## One-shot relay (home test Mac only)
+
+Start the existing NailedDebug server in Xcode. Stop any previous loopback server.
+Use the source fingerprint from a successful certificate probe.
+
+```sh
+bash XPCProbe/run.sh TEAMID relay 'COLON-SEPARATED-SHA256'
+```
+
+Enter the existing debug PIN only in the NailedXPC secure field. The host uses
+its own local Keychain group and a fresh account per run. Touch ID unlocks
+one attempt. The host deletes the item before sending LOGIN to the verified
+NailedDebug socket. The extension receives only the certificate and signature.
+
+Import the newly revealed NailedXPC-Relay.ovpn into OpenVPN Connect, select
+NailedXPC Relay (subject NailedDebug), and connect once. Cancel with Ctrl+C
+if the token is ambiguous. Approve Touch ID only immediately after connecting.
+The probe authenticates the extension, but cannot identify which app requested
+the signature. Use an isolated test session. A pass requires both a verified
+relay signature and the loopback server handshake within about five minutes.
+
+Check for “Temporary relay PIN and token cleared.” and “Test services unloaded.”
+Remove the imported test profile afterwards. Forced termination can leave state.
+Keep the printed manual cleanup command for this run and the temporary job name.
+If still registered, use launchctl bootout with that exact gui/UID/job target,
+then run the printed cleanup command. Leave existing debug credentials intact.
