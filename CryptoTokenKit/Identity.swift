@@ -4,8 +4,7 @@ import Security
 
 enum LabIdentity {
     // Never fall back to the installed app's tag, socket or access group.
-    static let tag = "org.example.nailed.ctklab.identity"
-    static let driverID = "org.example.nailed.ctklab.token"
+    static let driverID = "io.github.olegman.NailedLab.Token"
     static let instance = "lab"
     static let constraint = "PIN"
 
@@ -23,6 +22,8 @@ enum LabIdentity {
               let key = TKTokenKeychainKey(certificate: certificate, objectID: id) else {
             throw TKError(.corruptedData)
         }
+        cert.label = "NailedLab"
+        key.label = "NailedLab"
         key.canSign = true
         key.canDecrypt = false
         key.canPerformKeyExchange = false

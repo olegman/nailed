@@ -1,0 +1,45 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		AAAAAAAAAAAAAAAAAAAAAAA1 = { isa = PBXProject; attributes = { LastUpgradeCheck = 1600; }; buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAAA2; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = AAAAAAAAAAAAAAAAAAAAAAA3; productRefGroup = AAAAAAAAAAAAAAAAAAAAAAA4; projectDirPath = ""; projectRoot = ""; targets = (AAAAAAAAAAAAAAAAAAAAAAAA, AAAAAAAAAAAAAAAAAAAAAA14); };
+		AAAAAAAAAAAAAAAAAAAAAAA3 = { isa = PBXGroup; children = (AAAAAAAAAAAAAAAAAAAAAA1F, AAAAAAAAAAAAAAAAAAAAAA20, AAAAAAAAAAAAAAAAAAAAAA21, AAAAAAAAAAAAAAAAAAAAAA22, AAAAAAAAAAAAAAAAAAAAAA23, AAAAAAAAAAAAAAAAAAAAAA24, AAAAAAAAAAAAAAAAAAAAAA25, AAAAAAAAAAAAAAAAAAAAAAA4); sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAAA4 = { isa = PBXGroup; name = Products; children = (AAAAAAAAAAAAAAAAAAAAAAAB, AAAAAAAAAAAAAAAAAAAAAA15); sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA1F = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Host.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA20 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Certificate.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA21 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Identity.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA22 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabStore.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA23 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Driver.swift; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA24 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Token.plist; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAA25 = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Lab.entitlements; sourceTree = "<group>"; };
+		AAAAAAAAAAAAAAAAAAAAAAA2 = { isa = XCConfigurationList; buildConfigurations = (AAAAAAAAAAAAAAAAAAAAAAA5, AAAAAAAAAAAAAAAAAAAAAAA6); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		AAAAAAAAAAAAAAAAAAAAAAA5 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { SDKROOT = macosx; SWIFT_VERSION = 5.0; MACOSX_DEPLOYMENT_TARGET = 14.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; CLANG_ENABLE_MODULES = YES; }; };
+		AAAAAAAAAAAAAAAAAAAAAAA6 = { isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = macosx; SWIFT_VERSION = 5.0; MACOSX_DEPLOYMENT_TARGET = 14.0; SWIFT_OPTIMIZATION_LEVEL = "-O"; CLANG_ENABLE_MODULES = YES; }; };
+		AAAAAAAAAAAAAAAAAAAAAAAC = { isa = XCConfigurationList; buildConfigurations = (AAAAAAAAAAAAAAAAAAAAAAAF, AAAAAAAAAAAAAAAAAAAAAA10); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		AAAAAAAAAAAAAAAAAAAAAAAF = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = NailedLab; PRODUCT_BUNDLE_IDENTIFIER = io.github.olegman.NailedLab; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = Lab.entitlements; ENABLE_APP_SANDBOX = YES; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = YES; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.2;  }; };
+		AAAAAAAAAAAAAAAAAAAAAA10 = { isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = NailedLab; PRODUCT_BUNDLE_IDENTIFIER = io.github.olegman.NailedLab; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = Lab.entitlements; ENABLE_APP_SANDBOX = YES; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = YES; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.2;  }; };
+		AAAAAAAAAAAAAAAAAAAAAAAA = { isa = PBXNativeTarget; name = NailedLab; productName = NailedLab; productReference = AAAAAAAAAAAAAAAAAAAAAAAB; productType = "com.apple.product-type.application"; buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAAAC; buildPhases = (AAAAAAAAAAAAAAAAAAAAAAAD, AAAAAAAAAAAAAAAAAAAAAA3C); buildRules = (); dependencies = (AAAAAAAAAAAAAAAAAAAAAA3D); };
+		AAAAAAAAAAAAAAAAAAAAAAAB = { isa = PBXFileReference; explicitFileType = wrapper.application; path = NailedLab.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AAAAAAAAAAAAAAAAAAAAAA29 = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA1F; };
+		AAAAAAAAAAAAAAAAAAAAAA2A = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA20; };
+		AAAAAAAAAAAAAAAAAAAAAA2B = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA21; };
+		AAAAAAAAAAAAAAAAAAAAAA2C = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA22; };
+		AAAAAAAAAAAAAAAAAAAAAAAD = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AAAAAAAAAAAAAAAAAAAAAA29, AAAAAAAAAAAAAAAAAAAAAA2A, AAAAAAAAAAAAAAAAAAAAAA2B, AAAAAAAAAAAAAAAAAAAAAA2C); runOnlyForDeploymentPostprocessing = 0; };
+		AAAAAAAAAAAAAAAAAAAAAA16 = { isa = XCConfigurationList; buildConfigurations = (AAAAAAAAAAAAAAAAAAAAAA19, AAAAAAAAAAAAAAAAAAAAAA1A); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		AAAAAAAAAAAAAAAAAAAAAA19 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = NailedLabToken; PRODUCT_BUNDLE_IDENTIFIER = io.github.olegman.NailedLab.Token; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = Lab.entitlements; ENABLE_APP_SANDBOX = YES; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = YES; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.2; INFOPLIST_FILE = Token.plist; APPLICATION_EXTENSION_API_ONLY = YES; SKIP_INSTALL = YES; }; };
+		AAAAAAAAAAAAAAAAAAAAAA1A = { isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = NailedLabToken; PRODUCT_BUNDLE_IDENTIFIER = io.github.olegman.NailedLab.Token; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = Lab.entitlements; ENABLE_APP_SANDBOX = YES; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = YES; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.2; INFOPLIST_FILE = Token.plist; APPLICATION_EXTENSION_API_ONLY = YES; SKIP_INSTALL = YES; }; };
+		AAAAAAAAAAAAAAAAAAAAAA14 = { isa = PBXNativeTarget; name = NailedLabToken; productName = NailedLabToken; productReference = AAAAAAAAAAAAAAAAAAAAAA15; productType = "com.apple.product-type.app-extension"; buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAA16; buildPhases = (AAAAAAAAAAAAAAAAAAAAAA17); buildRules = (); dependencies = (); };
+		AAAAAAAAAAAAAAAAAAAAAA15 = { isa = PBXFileReference; explicitFileType = wrapper.app-extension; path = NailedLabToken.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AAAAAAAAAAAAAAAAAAAAAA35 = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA21; };
+		AAAAAAAAAAAAAAAAAAAAAA36 = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA22; };
+		AAAAAAAAAAAAAAAAAAAAAA37 = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA23; };
+		AAAAAAAAAAAAAAAAAAAAAA17 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AAAAAAAAAAAAAAAAAAAAAA35, AAAAAAAAAAAAAAAAAAAAAA36, AAAAAAAAAAAAAAAAAAAAAA37); runOnlyForDeploymentPostprocessing = 0; };
+		AAAAAAAAAAAAAAAAAAAAAA3C = { isa = PBXCopyFilesBuildPhase; name = "Embed App Extensions"; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (AAAAAAAAAAAAAAAAAAAAAA3F); runOnlyForDeploymentPostprocessing = 0; };
+		AAAAAAAAAAAAAAAAAAAAAA3D = { isa = PBXTargetDependency; target = AAAAAAAAAAAAAAAAAAAAAA14; targetProxy = AAAAAAAAAAAAAAAAAAAAAA3E; };
+		AAAAAAAAAAAAAAAAAAAAAA3E = { isa = PBXContainerItemProxy; containerPortal = AAAAAAAAAAAAAAAAAAAAAAA1; proxyType = 1; remoteGlobalIDString = AAAAAAAAAAAAAAAAAAAAAA14; remoteInfo = NailedLabToken; };
+		AAAAAAAAAAAAAAAAAAAAAA3F = { isa = PBXBuildFile; fileRef = AAAAAAAAAAAAAAAAAAAAAA15; settings = { ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+	};
+	rootObject = AAAAAAAAAAAAAAAAAAAAAAA1;
+}

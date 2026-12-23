@@ -7,7 +7,7 @@ host="$out/NailedLab.app/Contents"
 driver="$host/PlugIns/NailedLabToken.appex/Contents"
 mkdir -p "$driver/MacOS" "$host/MacOS"
 flags=(-target arm64-apple-macos14 -warnings-as-errors -parse-as-library)
-swiftc "${flags[@]}" Identity.swift LabStore.swift Host.swift -o "$host/MacOS/NailedLab"
+swiftc "${flags[@]}" Identity.swift LabStore.swift Certificate.swift Host.swift -o "$host/MacOS/NailedLab"
 swiftc "${flags[@]}" -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
   Identity.swift LabStore.swift Driver.swift -o "$driver/MacOS/NailedLabToken"
 manifest() {
@@ -26,13 +26,8 @@ $5
 PLIST
   plutil -lint "$1/Info.plist"
 }
-manifest "$host" org.example.nailed.ctklab NailedLab APPL ''
-manifest "$driver" org.example.nailed.ctklab.token NailedLabToken 'XPC!' '
-<key>NSExtension</key><dict>
-<key>NSExtensionPointIdentifier</key><string>com.apple.ctk-tokens</string>
-<key>NSExtensionAttributes</key><dict>
-<key>com.apple.ctk.class-id</key><string>org.example.nailed.ctklab.token</string>
-<key>com.apple.ctk.driver-class</key><string>NailedLabDriver</string>
-<key>com.apple.ctk.token-type</key><string>persistent</string>
-</dict></dict>'
+manifest "$host" io.github.olegman.NailedLab NailedLab APPL ''
+manifest "$driver" io.github.olegman.NailedLab.Token NailedLabToken 'XPC!' ''
+/usr/libexec/PlistBuddy -c "Merge Token.plist" "$driver/Info.plist"
+plutil -lint "$driver/Info.plist"
 echo "Compile-only bundle: $out/NailedLab.app"

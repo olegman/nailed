@@ -22,10 +22,11 @@ final class LabToken: TKToken, TKTokenDelegate {
     }
 
     func createSession(_ token: TKToken) throws -> TKTokenSession {
-        guard let cert = configuration.keychainItems.compactMap({ $0 as? TKTokenKeychainCertificate }).first,
+        guard let blob = configuration.configurationData, !blob.isEmpty,
+              let cert = configuration.keychainItems.compactMap({ $0 as? TKTokenKeychainCertificate }).first,
               let parsed = SecCertificateCreateWithData(nil, cert.data as CFData),
               let pub = SecCertificateCopyKey(parsed) else { throw TKError(.objectNotFound) }
-        return LabSession(token: self, id: Data(SHA256.hash(data: cert.data)),
+        return LabSession(token: self, blob: blob, id: Data(SHA256.hash(data: cert.data)),
                           publicKey: try LabIdentity.publicBytes(pub))
     }
 }
@@ -35,19 +36,17 @@ final class PINOperation: TKTokenPasswordAuthOperation {
     override func finish() throws {
         defer { password = nil }
         guard let session, let password, !password.isEmpty else { throw TKError(.authenticationFailed) }
-        let context = LAContext()
-        guard context.setCredential(Data(password.utf8), type: .applicationPassword) else {
-            throw TKError(.authenticationFailed)
-        }
-        session.context = context
+        session.context = try LabStore.context(pin: password)
     }
 }
 
 final class LabSession: TKTokenSession, TKTokenSessionDelegate {
+    let blob: Data
     let id: Data
     let publicKey: Data
     var context: LAContext?
-    init(token: TKToken, id: Data, publicKey: Data) {
+    init(token: TKToken, blob: Data, id: Data, publicKey: Data) {
+        self.blob = blob
         self.id = id
         self.publicKey = publicKey
         super.init(token: token)
@@ -79,6 +78,7 @@ final class LabSession: TKTokenSession, TKTokenSessionDelegate {
                                          algorithm: .ecdsaSignatureDigestX962SHA256)
         guard let context else { throw TKError(.authenticationNeeded) }
         defer { context.invalidate(); self.context = nil }
-        return try request.sign(with: LabStore.key(context: context), matching: publicKey)
+        do { return try LabStore.sign(request, blob: blob, context: context, matching: publicKey) }
+        catch { throw TKError(.authenticationFailed) }
     }
 }

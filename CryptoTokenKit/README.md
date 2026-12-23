@@ -1,42 +1,69 @@
-# CryptoTokenKit lab (macOS 14+, Apple silicon)
+# NailedLab — проверка CryptoTokenKit на домашнем Mac
 
-This is a separate, compile-only prototype for the OpenVPN Connect 3.9 token
-picker. It does not modify the nailed targets, installer or PKCS#11 module.
-It never contacts the signing socket. The lab uses a separate bundle ID,
-token class, application tag and keychain group. There is no fallback to
-the installed identity and no key creation, import or deletion code.
+Отдельное приложение и расширение для Apple Silicon, macOS 14+ и Xcode 16+.
+Цель — узнать, видит ли OpenVPN Connect 3.9.2 тестовый сертификат в Hardware Tokens.
+Полный TLS-туннель здесь не проверяется. На рабочем Mac ничего запускать не нужно.
 
-## Local checks
+## Запуск с Personal Team
 
-From the repository root, run `bash CryptoTokenKit/build.sh` to compile the
-host and embedded persistent driver into a fresh temporary directory.
-No installation, registration, developer signing or launch is performed.
-Run `bash CryptoTokenKit/test.sh` to check CTK certificate/key metadata,
-ECDSA signature verification and rejection of mismatches and malformed
-requests. Only Identity.swift and the smoke test are linked. The test uses
-an ephemeral software key and an unrelated disposable public certificate.
-Neither command needs an existing nailed installation.
+1. На домашнем Mac открой Xcode → Settings → Accounts (или Apple Accounts).
+   Добавь Apple Account и проверь, что доступна Personal Team.
+2. В Terminal выполни блок целиком. Он клонирует ветку в новую временную папку,
+   создаст профиль только для импорта, покажет его в Finder и откроет проект.
 
-## Integration boundary
+```bash
+(
+  set -e
+  lab=$(mktemp -d)
+  git clone --single-branch --branch codex/cryptotokenkit https://github.com/olegman/nailed.git "$lab/nailed"
+  cd "$lab/nailed/CryptoTokenKit"
+  profile=$(bash make-profile.sh)
+  open -R "$profile"
+  open NailedLab.xcodeproj
+)
+```
 
-The lab host accepts `register <DER certificate path>` and `unregister`
-only for its own token. Registration checks that the certificate matches
-a separately provisioned P-256 Secure Enclave lab key before publishing it.
-The driver handles the application-password mode only. It accepts a
-32-byte digest, verifies the configured public key against the signing key
-and returns a DER signature. A PIN context is discarded after one attempt.
-The PIN is checked by Secure Enclave at signing time, not by the UI callback.
+3. В Xcode нажми синий значок NailedLab слева. Для **обеих** целей в TARGETS
+   (NailedLab и NailedLabToken) открой Signing & Capabilities, оставь Automatically
+   manage signing и выбери одну и ту же Personal Team. Не добавляй Keychain Sharing.
+   Если Apple сообщает, что Bundle Identifier занят, поменяй только общий префикс
+   в обоих Bundle Identifier, сохранив суффикс .Token у расширения. Внутренний
+   идентификатор класса в Token.plist и Identity.swift оставь без изменений.
+4. Выбери схему **NailedLab**, устройство **My Mac** и нажми ⌘R.
+   В случае ошибки подписи сохрани её точный текст и название цели. Доступность
+   именно этого расширения для Personal Team ещё не подтверждена.
+5. В окне нажми **Check registration**. Ожидается **Driver found**.
+   Если видишь driverUnavailable, закрой и заново запусти приложение, проверь
+   разрешение расширения в настройках macOS и выполни в Terminal
+   `pluginkit -m -A -D -p com.apple.ctk-tokens | grep -i NailedLab`.
+   Если драйвер не обнаружен, дальше пока не переходи.
+6. Введи новый одноразовый PIN от 8 символов и нажми **Create test token**.
+   Запомни его до конца теста. Приложение создаёт отдельный P-256 ключ, проверяет
+   подпись после восстановления и публикует самоподписанный сертификат на 7 дней.
+   Ожидается **NailedLab registered**. Повторная регистрация не заменит ключ.
+7. На домашнем Mac запусти именно OpenVPN Connect 3.9.2 (6318) для Apple Silicon.
+   Если его ещё нет, используй официальный подписанный пакет этой версии.
+   Разреши Network Extension, если macOS запросит. Импортируй NailedLab.ovpn
+   из открытого Finder через Upload File. Автоподключение оставь выключенным.
+8. Открой редактирование тестового профиля → Certificate and Key → Assign →
+   Hardware Tokens. Если нужно, включи Require External Certificate.
+   Название токена может быть системным. Выбери его и ищи сертификат NailedLab.
+   Если требуется PIN, используй только тестовый. Проверь, сохраняется ли
+   привязка после Confirm → Save и повторного открытия профиля.
+   **Не нажимай Connect** — в профиле только loopback и одноразовый CA, сервера нет.
+9. Удали тестовый профиль в OpenVPN, затем нажми **Remove test token** → Remove
+   в NailedLab и проверь **Check registration**. Удали временный файл профиля.
+   Закрытие окна само по себе не снимает регистрацию.
 
-The generated bundles are not deployment artifacts. On a **separate test
-Mac** a developer must configure both targets with matching provisioning,
-expand the prefix in Lab.entitlements, and sign them with the same test
-team. The host needs read access to its test DER file (e.g. its container).
-Provision the lab identity independently in that group's data protection
-keychain using the exact tag in Identity.swift and application-password
-protection. No provisioning tool or production migration is included.
+## Scope and checks
 
-Still unverified: system discovery of this extension, access to the lab
-key, PIN cancellation and retry, OpenVPN 3.9.2 enumeration and a complete
-TLS connection. Test those with a disposable VPN profile. Do not substitute
-a production key tag or entitlement. Upstream integration and user-presence
-support require a separate review.
+The standalone project does not build or start the original nailed app. No PKCS#11
+socket, shared keychain group, production credentials or imported private keys.
+CTK configuration contains a device-bound Secure Enclave representation protected
+by an application password. The extension discards its authentication context after
+one signing attempt. Registration does not prove a third-party client can sign.
+
+From this directory, `bash build.sh` builds unsigned-for-distribution bundles only.
+`bash test.sh` tests the certificate profile, digest handling and CTK item creation
+with ephemeral software keys. Neither script runs the app or registers a token.
+A real OpenVPN handshake requires an independent test server and client trust setup.

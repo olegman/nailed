@@ -1,28 +1,114 @@
+import AppKit
+import CryptoKit
 import CryptoTokenKit
-import LocalAuthentication
 
 @main
-enum LabHost {
-    static func main() throws {
-        let args = Array(CommandLine.arguments.dropFirst())
-        guard args == ["unregister"] || (args.count == 2 && args.first == "register") else {
-            print("Usage: NailedLab register test-certificate.der | unregister")
-            return
-        }
-        guard let driver = TKTokenDriver.Configuration.driverConfigurations[LabIdentity.driverID]
-        else { throw TKError(.tokenNotFound) }
-        if args == ["unregister"] {
-            driver.removeTokenConfiguration(for: LabIdentity.instance)
-            return
-        }
-        let der = try Data(contentsOf: URL(fileURLWithPath: args[1]))
-        guard let certificate = SecCertificateCreateWithData(nil, der as CFData),
-              let pub = SecKeyCopyPublicKey(try LabStore.key(context: LAContext())) else {
-            throw TKError(.objectNotFound)
-        }
-        let items = try LabIdentity.items(certificate: certificate, publicKey: pub)
-        let config = driver.tokenConfigurations[LabIdentity.instance] ??
-            driver.addTokenConfiguration(for: LabIdentity.instance)
-        config.keychainItems = items
+@MainActor
+final class NailedLab: NSObject, NSApplicationDelegate {
+    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 220),
+                                  styleMask: [.titled, .closable, .miniaturizable],
+                                  backing: .buffered, defer: false)
+    private let input = NSSecureTextField()
+    private let message = NSTextField(wrappingLabelWithString: "Choose a new lab PIN. Never use your VPN PIN.")
+
+    static func main() {
+        let app = NSApplication.shared
+        let host = NailedLab()
+        app.delegate = host
+        withExtendedLifetime(host) { app.run() }
     }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        window.title = "NailedLab"
+        window.isReleasedWhenClosed = false
+        input.placeholderString = "New lab PIN (at least 8 characters)"
+        let buttons = NSStackView(views: [
+            NSButton(title: "Create test token", target: self, action: #selector(registerToken)),
+            NSButton(title: "Check registration", target: self, action: #selector(refresh)),
+            NSButton(title: "Remove test token", target: self, action: #selector(removeToken))
+        ])
+        let stack = NSStackView(views: [NSTextField(labelWithString: "Disposable Secure Enclave identity · 7 days"),
+                                        input, buttons, message])
+        stack.orientation = .vertical
+        stack.spacing = 16
+        stack.frame = NSRect(x: 20, y: 20, width: 500, height: 180)
+        input.widthAnchor.constraint(equalToConstant: 470).isActive = true
+        message.preferredMaxLayoutWidth = 470
+        window.contentView?.addSubview(stack)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    @objc private func registerToken() { run(create) }
+    @objc private func refresh() { run(check) }
+    @objc private func removeToken() {
+        let alert = NSAlert()
+        alert.messageText = "Remove only the NailedLab test identity?"
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Remove")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        run {
+            try driverConfig().removeTokenConfiguration(for: LabIdentity.instance)
+            return "Lab token removed."
+        }
+    }
+
+    func run(_ action: () throws -> String) {
+        defer { input.stringValue = "" }
+        do { message.stringValue = try action() }
+        catch { message.stringValue = "Lab error: " + String(describing: error) }
+    }
+
+    func driverConfig() throws -> TKTokenDriver.Configuration {
+        guard let driver = TKTokenDriver.Configuration.driverConfigurations[LabIdentity.driverID]
+        else { throw LabError.driverUnavailable }
+        return driver
+    }
+
+    func check() throws -> String {
+        let driver = try driverConfig()
+        guard let token = driver.tokenConfigurations[LabIdentity.instance] else {
+            return "Driver found. No lab token registered."
+        }
+        guard token.keychainItems.count == 2, token.configurationData?.isEmpty == false
+        else { throw LabError.incompleteRegistration }
+        return "NailedLab registered. Check Hardware Tokens in OpenVPN Connect."
+    }
+
+    func create() throws -> String {
+        let driver = try driverConfig()
+        guard driver.tokenConfigurations[LabIdentity.instance] == nil else { throw LabError.alreadyExists }
+        let pin = input.stringValue
+        guard pin.count >= 8 else { throw LabError.pinTooShort }
+        let context = try LabStore.context(pin: pin)
+        defer { context.invalidate() }
+        let key = try LabStore.create(context: context)
+        let pub = key.publicKey.x963Representation
+        let der = try LabCertificate.make(publicKey: pub) { try key.signature(for: $0).derRepresentation }
+        guard let cert = SecCertificateCreateWithData(nil, der as CFData),
+              let publicKey = SecKeyCreateWithData(pub as CFData, [
+                kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
+                kSecAttrKeyClass: kSecAttrKeyClassPublic
+              ] as CFDictionary, nil) else { throw TKError(.corruptedData) }
+        let items = try LabIdentity.items(certificate: cert, publicKey: publicKey)
+        // Check restoration with a fresh authentication context before registration.
+        let auth = try LabStore.context(pin: pin)
+        defer { auth.invalidate() }
+        let id = Data(SHA256.hash(data: der))
+        let digest = SHA256.hash(data: Data("NailedLab probe".utf8))
+        let request = try SigningRequest(data: Data(digest), key: id, expected: id,
+                                         algorithm: .ecdsaSignatureDigestX962SHA256)
+        let sig = try LabStore.sign(request, blob: key.dataRepresentation, context: auth, matching: pub)
+        guard try key.publicKey.isValidSignature(P256.Signing.ECDSASignature(derRepresentation: sig), for: digest)
+        else { throw TKError(.authenticationFailed) }
+        let config = driver.addTokenConfiguration(for: LabIdentity.instance)
+        config.configurationData = key.dataRepresentation
+        config.keychainItems = items
+        return try check()
+    }
+
+    enum LabError: Error { case pinTooShort, driverUnavailable, alreadyExists, incompleteRegistration }
 }

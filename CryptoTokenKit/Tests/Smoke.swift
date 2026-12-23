@@ -8,7 +8,11 @@ enum Smoke {
     }
 
     static func main() throws {
-        let der = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        let issuer = P256.Signing.PrivateKey()
+        let der = try LabCertificate.make(publicKey: issuer.publicKey.x963Representation) {
+            try issuer.signature(for: $0).derRepresentation
+        }
+        try der.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
         let cert = SecCertificateCreateWithData(nil, der as CFData)!
         guard let pub = SecCertificateCopyKey(cert) else { throw TKError(.corruptedData) }
         let items = try LabIdentity.items(certificate: cert, publicKey: pub)
@@ -24,6 +28,8 @@ enum Smoke {
         let digest = SHA256.hash(data: Data("test".utf8))
         let request = try SigningRequest(data: Data(digest), key: id, expected: id,
                                          algorithm: .ecdsaSignatureDigestX962SHA256)
+        let probe = try secret.signature(for: LabDigest(request))
+        precondition(secret.publicKey.isValidSignature(probe, for: digest))
         let sig = try request.sign(with: key, matching: secret.publicKey.x963Representation)
         let signature = try P256.Signing.ECDSASignature(derRepresentation: sig)
         precondition(secret.publicKey.isValidSignature(signature, for: digest))
