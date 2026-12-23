@@ -20,6 +20,21 @@ import Security
             exchange.confirm(value) { precondition(!$0) }
         }
         precondition(successes == 1)
+        let bytes = try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        let wrongSource = try! JSONSerialization.data(withJSONObject: ["ok":true, "certificate":bytes.base64EncodedString()])
+        precondition((try? PublicSource.parse(wrongSource)) == nil)
+        precondition(Probe.fingerprint(Data()) == nil)
+        let cert = Exchange("test", der: bytes) { successes += 1 }
+        cert.ping("test") { value in
+            cert.confirm(value) { precondition(!$0) }
+            cert.certificate("invalid") { precondition($0.isEmpty) }
+            cert.certificate(value) { precondition($0 == bytes) }
+            cert.certificate(value) { precondition($0.isEmpty) }
+            cert.received("bad") { precondition(!$0) }
+            cert.received(Probe.fingerprint(bytes)!) { precondition($0) }
+            cert.received(Probe.fingerprint(bytes)!) { precondition(!$0) }
+        }
+        precondition(successes == 2)
         print("PASS: requirements, challenge, rejected mismatches and replay")
     }
 }

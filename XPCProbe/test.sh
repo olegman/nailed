@@ -10,7 +10,8 @@ swiftc "${flags[@]}" -application-extension Common.swift Driver.swift -Xlinker -
 swiftc "${flags[@]}" Common.swift Host.swift -o "$out/host"
 swiftc "${flags[@]}" Common.swift Control.swift -o "$out/control"
 swiftc "${flags[@]}" -D TEST Common.swift Host.swift Tests.swift -o "$out/tests"
-"$out/tests"
+openssl x509 -in /etc/ssl/cert.pem -outform DER -out "$out/sample.der"
+"$out/tests" "$out/sample.der"
 swiftc "${flags[@]}" -D TEST Common.swift Host.swift Local.swift -o "$out/local"
-"$out/local" | grep -Fx 'PASS anonymous XPC'
-PLAN_ONLY=1 bash run.sh ABCDE12345
+"$out/local" "$out/sample.der" | grep -Fx 'PASS anonymous XPC'
+PLAN_ONLY=1 bash run.sh ABCDE12345 certificate

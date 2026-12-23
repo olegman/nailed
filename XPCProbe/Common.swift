@@ -2,13 +2,22 @@
 import Foundation
 import Security
 import OSLog
+import CryptoKit
 
 @objc(NailedProbeProtocol) protocol ProbeProtocol {
+    func certificate(_ challenge: String, reply: @escaping (Data) -> Void)
+    func received(_ fingerprint: String, reply: @escaping (Bool) -> Void)
     func ping(_ id: String, reply: @escaping (String) -> Void)
     func confirm(_ id: String, reply: @escaping (Bool) -> Void)
 }
 
 enum Probe {
+    static func fingerprint(_ der: Data) -> String? {
+        guard der.count <= 16384, let certificate = SecCertificateCreateWithData(nil, der as CFData),
+              SecCertificateCopyData(certificate) as Data == der else { return nil }
+        return SHA256.hash(data: der).map { String(format: "%02X", $0) }.joined(separator: ":")
+    }
+
     static let control = "io.github.olegman.NailedXPC.Control"
     static func runClient(team: String, id: String) {
         let log = Logger(subsystem: host, category: "XPC")
@@ -25,8 +34,15 @@ enum Probe {
         }
         guard let peer = proxy as? ProbeProtocol else { return }
         peer.ping(id) { challenge in
-            guard UUID(uuidString: challenge) != nil else { done.signal(); return }
-            peer.confirm(challenge) { _ in done.signal() }
+            guard UUID(uuidString: challenge.hasPrefix("cert-") ? String(challenge.dropFirst(5)) : challenge) != nil else { done.signal(); return }
+            if challenge.hasPrefix("cert-") {
+                peer.certificate(challenge) { data in
+                    guard let digest = fingerprint(data) else { done.signal(); return }
+                    peer.received(digest) { _ in done.signal() }
+                }
+            } else {
+                peer.confirm(challenge) { _ in done.signal() }
+            }
         }
         if done.wait(timeout: .now() + 4) == .timedOut { log.error("XPC timeout") }
     }
