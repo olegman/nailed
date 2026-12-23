@@ -5,7 +5,7 @@ import CryptoTokenKit
 @main
 @MainActor
 final class NailedLab: NSObject, NSApplicationDelegate {
-    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 220),
+    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 290),
                                   styleMask: [.titled, .closable, .miniaturizable],
                                   backing: .buffered, defer: false)
     private let input = NSSecureTextField()
@@ -31,9 +31,11 @@ final class NailedLab: NSObject, NSApplicationDelegate {
                                         input, buttons, message])
         stack.orientation = .vertical
         stack.spacing = 16
-        stack.frame = NSRect(x: 20, y: 20, width: 500, height: 180)
+        stack.frame = NSRect(x: 20, y: 20, width: 500, height: 250)
         input.widthAnchor.constraint(equalToConstant: 470).isActive = true
+        message.isSelectable = true
         message.preferredMaxLayoutWidth = 470
+        message.lineBreakMode = .byCharWrapping
         window.contentView?.addSubview(stack)
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -75,7 +77,10 @@ final class NailedLab: NSObject, NSApplicationDelegate {
         }
         guard token.keychainItems.count == 2, token.configurationData?.isEmpty == false
         else { throw LabError.incompleteRegistration }
-        return "NailedLab registered. Check Hardware Tokens in OpenVPN Connect."
+        guard let cert = token.keychainItems.compactMap({ $0 as? TKTokenKeychainCertificate }).first
+        else { throw LabError.incompleteRegistration }
+        let fingerprint = SHA256.hash(data: cert.data).map { String(format: "%02X", $0) }.joined(separator: ":")
+        return "NailedLab registered. Client SHA-256 (select and copy):\n" + fingerprint
     }
 
     func create() throws -> String {
