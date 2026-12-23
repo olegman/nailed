@@ -48,13 +48,17 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
-# Use an existing Apple Development identity. No automatic provisioning updates.
+# Only the relay host needs a private Keychain group and provisioning.
+signing=(NAILED_HOST_ENTITLEMENTS=Probe.entitlements)
+if [[ $mode == relay ]]; then
+    signing=(-allowProvisioningUpdates NAILED_HOST_ENTITLEMENTS=Relay.entitlements)
+fi
 derived="$HOME/Library/Developer/Xcode/DerivedData/NailedXPC-Probe"
 app="$derived/Build/Products/Debug/NailedXPC.app"
 if [[ ${PLAN_ONLY:-0} != 1 ]]; then
 xcodebuild -quiet -project NailedXPC.xcodeproj -scheme NailedXPC -configuration Debug \
     -destination 'platform=macOS,arch=arm64' -derivedDataPath "$derived" \
-    DEVELOPMENT_TEAM="$team" CODE_SIGN_IDENTITY="Apple Development" build
+    "${signing[@]}" DEVELOPMENT_TEAM="$team" CODE_SIGN_IDENTITY="Apple Development" build
 client="$app/Contents/PlugIns/NailedXPCToken.appex"
 control="$app/Contents/Helpers/NailedXPCControl"
 verify() {
@@ -69,6 +73,11 @@ verify() {
     /usr/libexec/PlistBuddy -c "Print :com.apple.security.application-groups:0" "$root/rights.plist" | grep -Fx "$team.io.github.olegman.NailedXPC" >/dev/null || {
         echo "STOP: missing test app group on $identifier"; exit 1;
     }
+    if [[ $identifier == io.github.olegman.NailedXPC && $mode == relay ]]; then
+        /usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' "$root/rights.plist" | grep -Fx "$team.io.github.olegman.NailedXPC.RelayPIN" >/dev/null || {
+            echo "STOP: missing relay PIN group on host"; exit 1;
+        }
+    fi
     if [[ $identifier != io.github.olegman.NailedXPC ]]; then
         /usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$root/rights.plist" | grep -Fx true >/dev/null || {
             echo "STOP: missing client sandbox on $identifier"; exit 1;

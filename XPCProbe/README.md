@@ -40,6 +40,9 @@ transport only, not certificate trust, validity, key possession or TLS.
 
 ## One-shot relay (home test Mac only)
 
+Only relay mode allows Xcode provisioning updates for the NailedXPC Debug build.
+Sign into the selected Personal Team in Xcode before running it.
+
 Start the existing NailedDebug server in Xcode. Stop any previous loopback server.
 Use the source fingerprint from a successful certificate probe.
 
