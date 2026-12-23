@@ -26,7 +26,34 @@ unload() {
         registered=0
     fi
 }
+# Poll only complete lines. Keep the files for the final summary on EXIT.
+relay_seen=0
+tls_seen=0
+show_progress() {
+    local end
+    end=$(wc -l < "$root/relay.out")
+    if (( end > relay_seen )); then
+        awk -v lo="$relay_seen" -v hi="$end" 'NR>lo && NR<=hi && /^(PASS:|STOP:)/' "$root/relay.out"
+        relay_seen=$end
+    fi
+    end=$(wc -l < "$root/tls.log")
+    if (( end > tls_seen )); then
+        awk -v lo="$tls_seen" -v hi="$end" 'NR>lo && NR<=hi && /VERIFY|[Ff]ingerprint|TLS Error|OpenSSL:|Peer Connection Initiated|[Ee]rror/ {print "[TLS]", $0}' "$root/tls.log"
+        tls_seen=$end
+    fi
+}
+relay_summary() {
+    printf '\n--- XPC relay ---\n'
+    cat "$root/relay.out"
+    if [[ -s $root/relay.err ]]; then tail -10 "$root/relay.err"; fi
+    echo "--- TLS server ---"
+    awk 'NR==FNR {n=NR; next}
+         FNR>n-18 || /VERIFY|[Ff]ingerprint|TLS Error|OpenSSL:|Peer Connection Initiated/' \
+        "$root/tls.log" "$root/tls.log" | tail -40
+    echo "--- End diagnostics ---"
+}
 cleanup() {
+    trap '' INT TERM HUP
     if [[ -n ${source_pid:-} ]]; then wait "$source_pid" || true; fi
     if [[ -n ${tls_pid:-} ]]; then
         kill -TERM "$tls_pid" 2>/dev/null || true
@@ -34,6 +61,7 @@ cleanup() {
     fi
     local failed=0
     unload || failed=1
+    if [[ -n ${tls_pid:-} ]]; then relay_summary || true; fi
     if [[ -n $relay_id && ${PLAN_ONLY:-0} != 1 ]]; then
         if ! "$app/Contents/MacOS/NailedXPC" cleanup "$relay_id"; then
             echo "Retry cleanup: '$app/Contents/MacOS/NailedXPC' cleanup '$relay_id'"
@@ -143,15 +171,16 @@ run_one() {
         [[ $pinned =~ ^([0-9A-F]{2}:){31}[0-9A-F]{2}$ && $pinned != "$fingerprint" ]] || return 1
         echo "Hardware Token: $name"
         echo "Import the fresh NailedXPC-Relay.ovpn and connect once."
+        : > "$root/tls.log"
         bash ../CryptoTokenKit/tls-lab.sh --relay <<< "$pinned" >"$root/tls.log" 2>&1 &
         tls_pid=$!
         for ((i=0;i<290;i++)); do
+            show_progress
             if grep -Fq "[$name] Peer Connection Initiated" "$root/tls.log"; then break; fi
             if grep -q '^STOP:' "$out" || ! kill -0 "$tls_pid" 2>/dev/null; then break; fi
             sleep 1
         done
-        cat "$out"
-        tail -18 "$root/tls.log"
+        show_progress
         if grep -q '^PASS: XPC relay verified' "$out" && grep -Fq "[$name] Peer Connection Initiated" "$root/tls.log"; then
             echo "PASS: XPC relay + loopback TLS"
         else
