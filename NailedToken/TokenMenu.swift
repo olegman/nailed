@@ -10,12 +10,12 @@ struct TokenMenu: View {
 
     var body: some View {
         Text("NailedDebug • isolated test")
-        Button("Check debug socket") {
+        Button("Test XPC signature") {
             Task { @MainActor in
                 do { let result = try await probe(); NSApp.activate(); notify(result) }
                 catch { notify(error.localizedDescription) }
             }
-        }.disabled(!app.serverStatus.isRunning)
+        }
         Button("Prepare test identity…") {
             perform {
                 try withPIN("Choose a new test PIN (8+ characters). Use the same PIN to resume.") { pin in
@@ -39,7 +39,7 @@ struct TokenMenu: View {
         Button("Forget saved PIN") {
             perform {
                 try forget()
-                notify("Saved test PIN removed. The key and certificate are unchanged.")
+                notify("Saved test PIN removed. Choose Use Touch ID… before signing again.")
             }
         }
         Button("Disable CryptoTokenKit") {
@@ -52,65 +52,25 @@ struct TokenMenu: View {
     }
 
     private func probe() async throws -> String {
-        let config = try driver()
-        let instance = SocketProbe.prefix + UUID().uuidString
-        let report = try SocketProbe.report(instance)
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent("NailedDebug.sock").path
-        let team = String(try TokenAccess.group().prefix(10))
-        let baseline = await Task.detached { DebugPeer.check(path: path, team: team) }.value
-        guard baseline.hasPrefix("PASS") else { return "Host • " + baseline }
-        var lookup = report
-        lookup[kSecReturnData] = true
-        let token = config.addTokenConfiguration(for: instance)
-        defer {
-            config.removeTokenConfiguration(for: instance)
-            SecItemDelete(report as CFDictionary)
-        }
-        token.configurationData = Data(path.utf8)
-        // A public-only placeholder forces CTK to instantiate this diagnostic driver.
-        let tag = Data(instance.utf8)
-        guard let key = TKTokenKeychainKey(certificate: nil, objectID: tag) else { throw TKError(.badParameter) }
-        key.keyType = kSecAttrKeyTypeECSECPrimeRandom as String
-        key.keySizeInBits = 256
-        let expected = P256.Signing.PrivateKey().publicKey.x963Representation
-        key.publicKeyData = expected
-        key.applicationTag = tag
-        key.label = instance
-        key.canSign = true
-        key.canDecrypt = false
-        key.canPerformKeyExchange = false
-        key.isSuitableForLogin = false
-        key.constraints = [NSNumber(value: TKTokenOperation.signData.rawValue): NSNumber(value: true)]
-        token.keychainItems = [key]
-        for attempt in 0..<32 {
-            try await Task.sleep(nanoseconds: 250_000_000)
-            var data: CFTypeRef?
-            let status = SecItemCopyMatching(lookup as CFDictionary, &data)
-            if status == errSecSuccess, let bytes = data as? Data {
-                return "Extension • " + String(decoding: bytes, as: UTF8.self)
-            }
-            guard status == errSecItemNotFound else { throw TokenAccess.failure(status) }
-            if attempt == 2 || attempt == 12 {
-                await Task.detached { Self.activateProbe(tag: tag, expected: expected) }.value
-            }
-        }
-        return "No extension report. Socket access unknown."
-    }
-
-    nonisolated private static func activateProbe(tag: Data, expected: Data) {
-        let context = LAContext()
-        context.interactionNotAllowed = true
-        let query: [CFString: Any] = [kSecClass: kSecClassKey, kSecAttrKeyClass: kSecAttrKeyClassPrivate,
-            kSecAttrApplicationTag: tag, kSecAttrAccessGroup: "com.apple.token",
-            kSecUseDataProtectionKeychain: true, kSecReturnRef: true, kSecUseAuthenticationContext: context]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let result, CFGetTypeID(result) == SecKeyGetTypeID() else { return }
-        let key = result as! SecKey
-        guard let publicKey = SecKeyCopyPublicKey(key),
-              (try? TokenAccess.publicBytes(publicKey)) == expected else { return }
-        // Trigger the temporary driver only. ProbeToken always rejects session creation.
-        _ = SecKeyCreateSignature(key, .ecdsaSignatureDigestX962SHA256, Data(repeating: 0, count: 32) as CFData, nil)
+        let identity = try identity()
+        guard try driver().tokenConfigurations[TokenAccess.instance]?.configurationData == DebugXPC.version
+        else { return "Enable CryptoTokenKit first." }
+        let der = SecCertificateCopyData(identity.certificate) as Data
+        return await Task.detached {
+            let query: [CFString: Any] = [kSecClass: kSecClassKey, kSecAttrKeyClass: kSecAttrKeyClassPrivate,
+                kSecAttrApplicationTag: DebugXPC.keyTag, kSecAttrAccessGroup: "com.apple.token",
+                kSecUseDataProtectionKeychain: true, kSecReturnRef: true]
+            var result: CFTypeRef?
+            guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+                  let result, CFGetTypeID(result) == SecKeyGetTypeID(),
+                  let cert = SecCertificateCreateWithData(nil, der as CFData) else { return "Token unavailable." }
+            let key = result as! SecKey
+            let digest = Data(SHA256.hash(data: Data(UUID().uuidString.utf8)))
+            guard let sig = SecKeyCreateSignature(key, .ecdsaSignatureDigestX962SHA256, digest as CFData, nil),
+                  DebugXPC.verify(sig as Data, digest: digest, certificate: cert)
+            else { return "XPC signature failed or cancelled. Check Touch ID setup." }
+            return "PASS • NailedDebug XPC signature verified"
+        }.value
     }
 
     private func perform(_ action: () throws -> Void) {
@@ -184,15 +144,17 @@ struct TokenMenu: View {
     private func enable() throws {
         let identity = try identity()
         let driver = try driver()
+        guard identity.needsPIN else { return notify("This test requires an application-password key.") }
+        try DebugJob.shared.start()
         let items = try identity.items()
         if let current = driver.tokenConfigurations[TokenAccess.instance] {
             guard current.keychainItems.count == 2,
                   current.keychainItems.allSatisfy({ $0.objectID as? Data == identity.id }),
-                  current.configurationData == Data([identity.needsPIN ? 1 : 0])
-            else { return notify("Disable the old debug token before registering another certificate.") }
+                  current.configurationData == DebugXPC.version
+            else { return notify("Pause CryptoTokenKit, then enable again to switch to XPC without clearing the PIN.") }
         } else {
             let config = driver.addTokenConfiguration(for: TokenAccess.instance)
-            config.configurationData = Data([identity.needsPIN ? 1 : 0])
+            config.configurationData = DebugXPC.version
             config.keychainItems = items
         }
         showFingerprint(identity)

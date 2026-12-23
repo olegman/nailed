@@ -6,7 +6,37 @@ import Security
 import Darwin
 import Foundation
 
-// Shared by the menu app and the persistent token extension. No socket or exported private key.
+@objc(NailedDebugSigning) protocol DebugSigning {
+    func sign(_ certificateID: Data, digest: Data, reply: @escaping (Data) -> Void)
+}
+
+enum DebugXPC {
+    static let host = "io.github.olegman.NailedDebug"
+    static let groupSuffix = "." + host + ".XPC"
+    static let version = Data("xpc-v1".utf8)
+    static let keyTag = Data((host + ".XPC.signing").utf8)
+
+    static func group() throws -> String {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String],
+              let group = groups.first(where: { $0.hasSuffix(groupSuffix) }),
+              let team = group.split(separator: ".").first, team.count == 10,
+              team.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) }),
+              group == team + groupSuffix else { throw TKError(.authenticationFailed) }
+        return group
+    }
+
+    static func requirement(_ id: String, group: String) -> String {
+        "anchor apple generic and identifier \"\(id)\" and certificate leaf[subject.OU] = \"\(group.prefix(10))\""
+    }
+
+    static func verify(_ signature: Data, digest: Data, certificate: SecCertificate) -> Bool {
+        guard digest.count == 32, (8...72).contains(signature.count),
+              let key = SecCertificateCopyKey(certificate) else { return false }
+        return SecKeyVerifySignature(key, .ecdsaSignatureDigestX962SHA256, digest as CFData, signature as CFData, nil)
+    }
+}
+
 enum TokenAccess {
     static let driverID = "io.github.olegman.NailedDebug.Token"
     static let instance = "identity"
@@ -52,12 +82,12 @@ enum TokenAccess {
             else { throw TKError(.corruptedData) }
             cert.label = "NailedDebug"
             key.label = "NailedDebug"
+            key.applicationTag = DebugXPC.keyTag
             key.canSign = true
             key.canDecrypt = false
             key.canPerformKeyExchange = false
             key.isSuitableForLogin = false
-            let rule: AnyObject = needsPIN ? "PIN" as NSString : NSNumber(value: true)
-            key.constraints = [NSNumber(value: TKTokenOperation.signData.rawValue): rule]
+            key.constraints = [NSNumber(value: TKTokenOperation.signData.rawValue): NSNumber(value: true)]
             return [cert, key]
         }
 
@@ -125,67 +155,5 @@ enum TokenAccess {
         guard var pin = result as? Data else { throw TKError(.corruptedData) }
         defer { pin.resetBytes(in: 0..<pin.count) }
         return try passwordContext(pin)
-    }
-}
-
-// A temporary CTK instance with a random public key, no certificate and no PIN.
-// Result transport is separate from both the Unix socket and the saved PIN.
-enum SocketProbe {
-    static let prefix = "socket-probe-"
-    static func report(_ instance: String) throws -> [CFString: Any] {
-        guard instance.hasPrefix(prefix), UUID(uuidString: String(instance.dropFirst(prefix.count))) != nil
-        else { throw TKError(.badParameter) }
-        return [kSecClass: kSecClassGenericPassword, kSecAttrService: TokenAccess.driverID + ".probe",
-                kSecAttrAccount: instance, kSecAttrAccessGroup: try TokenAccess.group(),
-                kSecUseDataProtectionKeychain: true, kSecAttrSynchronizable: false]
-    }
-}
-
-enum DebugPeer {
-    static func check(path: String, team: String) -> String {
-        guard path.hasPrefix("/var/folders/") || path.hasPrefix("/private/var/folders/"),
-              path.hasSuffix("/T/NailedDebug.sock"), !path.contains(".."), !path.utf8.contains(0),
-              team.count == 10, team.allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) })
-        else { return "Invalid test path or team" }
-        var addr = sockaddr_un()
-        let bytes = path.utf8CString
-        guard bytes.count <= MemoryLayout.size(ofValue: addr.sun_path) else { return "Test path too long" }
-        addr.sun_family = sa_family_t(AF_UNIX)
-        addr.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
-        withUnsafeMutableBytes(of: &addr.sun_path) { $0.copyBytes(from: bytes.map { UInt8(bitPattern: $0) }) }
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return "socket errno \(errno)" }
-        defer { close(fd) }
-        guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { return "fcntl errno \(errno)" }
-        let rc = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-            }
-        }
-        if rc != 0 {
-            guard errno == EINPROGRESS else { return "connect errno \(errno)" }
-            var poller = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
-            guard poll(&poller, 1, 1500) > 0 else { return "connect timeout" }
-            var error: Int32 = 0
-            var n = socklen_t(MemoryLayout.size(ofValue: error))
-            guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &n) == 0, error == 0 else { return "connect failed \(error)" }
-        }
-        var uid: uid_t = 0
-        var gid: gid_t = 0
-        guard getpeereid(fd, &uid, &gid) == 0, uid == geteuid() else { return "Peer user check failed" }
-        var token = audit_token_t()
-        var length = socklen_t(MemoryLayout.size(ofValue: token))
-        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &length) == 0,
-              length == MemoryLayout.size(ofValue: token) else { return "Peer audit token errno \(errno)" }
-        let attributes = [kSecGuestAttributeAudit: withUnsafeBytes(of: token) { Data($0) }] as CFDictionary
-        var code: SecCode?
-        let status = SecCodeCopyGuestWithAttributes(nil, attributes, [], &code)
-        guard status == errSecSuccess, let code else { return "Peer lookup OSStatus \(status)" }
-        var requirement: SecRequirement?
-        let rule = "anchor apple generic and identifier \"io.github.olegman.NailedDebug\" and certificate leaf[subject.OU] = \"\(team)\""
-        guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
-              let requirement else { return "Invalid signing requirement" }
-        let result = SecCodeCheckValidity(code, [], requirement)
-        return result == errSecSuccess ? "PASS • NailedDebug socket and process signature verified" : "Peer signature OSStatus \(result)"
     }
 }

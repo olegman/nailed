@@ -5,11 +5,11 @@ import CryptoTokenKit
 @main
 enum Smoke {
     static func main() throws {
-        let sample = "/var/folders/xx/example/T/NailedDebug.sock"
-        for bad in ["/tmp/other.sock", sample + ".other", "/var/folders/../T/NailedDebug.sock"] {
-            precondition(DebugPeer.check(path: bad, team: "ABCDEFGHIJ") == "Invalid test path or team")
+        for id in [DebugXPC.host, TokenAccess.driverID] {
+            var req: SecRequirement?
+            let rule = DebugXPC.requirement(id, group: "ABCDE12345" + DebugXPC.groupSuffix)
+            precondition(SecRequirementCreateWithString(rule as CFString, [], &req) == errSecSuccess)
         }
-        precondition(DebugPeer.check(path: sample, team: "bad") == "Invalid test path or team")
         let key = P256.Signing.PrivateKey()
         let der = try LabCertificate.make(publicKey: key.publicKey.x963Representation, commonName: "NailedDebug") {
             try key.signature(for: $0).derRepresentation
@@ -22,7 +22,11 @@ enum Smoke {
             precondition(items.count == 2 && items.allSatisfy { $0.objectID as? Data == identity.id })
             let item = items[1] as! TKTokenKeychainKey
             let rule = item.constraints?[NSNumber(value: TKTokenOperation.signData.rawValue)]
-            precondition(pin ? rule as? String == "PIN" : rule as? Bool == true)
+            precondition(rule as? Bool == true && item.applicationTag == DebugXPC.keyTag)
+            let hash = SHA256.hash(data: Data("test".utf8))
+            let sig = try key.signature(for: hash).derRepresentation
+            precondition(DebugXPC.verify(sig, digest: Data(hash), certificate: identity.certificate))
+            precondition(!DebugXPC.verify(sig, digest: identity.id, certificate: identity.certificate))
             precondition(item.canSign && !item.canDecrypt && !item.canPerformKeyExchange && !item.isSuitableForLogin)
         }
         precondition((try? TokenAccess.Identity(der: Data(), needsPIN: true)) == nil)
