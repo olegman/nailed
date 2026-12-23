@@ -46,6 +46,9 @@ public final class NailedLogger: LoggerProtocol {
     // MARK: - Init
 
     private init() {
+        #if NAILED_CTK_DEBUG
+        let logsDir = FileManager.default.temporaryDirectory.appendingPathComponent("NailedDebug-logs")
+        #else
         let logsDir: URL
         if let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first {
             logsDir = library.appendingPathComponent("Logs/nailed", isDirectory: true)
@@ -53,6 +56,7 @@ public final class NailedLogger: LoggerProtocol {
             logsDir = FileManager.default.temporaryDirectory.appendingPathComponent("nailed-logs", isDirectory: true)
         }
 
+        #endif
         try? FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
         let fileURL = logsDir.appendingPathComponent("nailed.log")

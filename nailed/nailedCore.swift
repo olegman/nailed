@@ -107,7 +107,11 @@ public protocol NailedCoreProtocol {
 }
 
 public struct NailedCore: NailedCoreProtocol {
+    #if NAILED_CTK_DEBUG
+    private static let fixedTag = TokenAccess.tag
+    #else
     private static let fixedTag = "com.nailed.single.identity"
+    #endif
     private let tag: String
     private let log: any LoggerProtocol
     // private let keychainAccessGroup: String
@@ -142,7 +146,7 @@ public struct NailedCore: NailedCoreProtocol {
     }
     
     /// Generate a new key pair in the Secure Enclave
-    private func generateKey(protectionType: KeyProtectionType) throws -> SecKey {
+    private func generateKey(protectionType: KeyProtectionType, debugContext: LAContext? = nil) throws -> SecKey {
         log.info("Generating new key pair in Secure Enclave (protection: \(protectionType.rawValue))", category: "core")
         guard isSecureEnclaveAvailable() else {
             log.error("Secure Enclave is not available", category: "core")
@@ -180,8 +184,18 @@ public struct NailedCore: NailedCoreProtocol {
             ]
         ]
 
+        #if NAILED_CTK_DEBUG
+        var scoped = attributes as! [CFString: Any]
+        scoped[kSecUseDataProtectionKeychain] = true
+        scoped[kSecAttrAccessGroup] = try TokenAccess.group()
+        scoped.removeValue(forKey: kSecAttrApplicationLabel)
+        if let debugContext { scoped[kSecUseAuthenticationContext] = debugContext }
+        let keyAttributes = scoped as CFDictionary
+        #else
+        let keyAttributes = attributes as CFDictionary
+        #endif
         var error: Unmanaged<CFError>?
-        guard let key = SecKeyCreateRandomKey(attributes, &error) else {
+        guard let key = SecKeyCreateRandomKey(keyAttributes, &error) else {
             if let cfError = error?.takeRetainedValue() {
                 let nsError = cfError as Error as NSError
                 log.error("SecKeyCreateRandomKey failed (code \(nsError.code)): \(nsError.localizedDescription)", category: "core")
@@ -212,6 +226,10 @@ public struct NailedCore: NailedCoreProtocol {
             kSecReturnRef          as String: kCFBooleanTrue,
         ]
 
+        #if NAILED_CTK_DEBUG
+        query[kSecUseDataProtectionKeychain as String] = true
+        query[kSecAttrAccessGroup as String] = try TokenAccess.group()
+        #endif
         if let password {
             let context = LAContext()
             context.setCredential(password, type: .applicationPassword)
@@ -319,8 +337,17 @@ public struct NailedCore: NailedCoreProtocol {
             kSecReturnRef: kCFBooleanTrue
         ]
 
+        #if NAILED_CTK_DEBUG
+        var scoped = query
+        guard let group = try? TokenAccess.group() else { return nil }
+        scoped[kSecUseDataProtectionKeychain] = true
+        scoped[kSecAttrAccessGroup] = group
+        let lookup = scoped as CFDictionary
+        #else
+        let lookup = query as CFDictionary
+        #endif
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = SecItemCopyMatching(lookup, &result)
         guard status == errSecSuccess else { return nil }
         let sc = result as! SecCertificate
         return SecCertificateCopyData(sc) as Data
@@ -378,8 +405,16 @@ public struct NailedCore: NailedCoreProtocol {
                 kSecReturnAttributes   as String: true,
             ]
 
+            #if NAILED_CTK_DEBUG
+            var scoped = query
+            scoped[kSecUseDataProtectionKeychain as String] = true
+            scoped[kSecAttrAccessGroup as String] = try TokenAccess.group()
+            let lookup = scoped as CFDictionary
+            #else
+            let lookup = query as CFDictionary
+            #endif
             var item: CFTypeRef?
-            let status = SecItemCopyMatching(query as CFDictionary, &item)
+            let status = SecItemCopyMatching(lookup, &item)
 
             guard status == errSecSuccess,
                   let attrs = item as? [String: Any],
@@ -393,6 +428,32 @@ public struct NailedCore: NailedCoreProtocol {
             return .userPresence
         }
     }
+
+    #if NAILED_CTK_DEBUG
+    // Never call generateIdentity here: it deletes the previous key first.
+    func prepareDebugIdentity(pin: Data) throws {
+        let context = try TokenAccess.passwordContext(pin)
+        defer { context.invalidate() }
+        let key: SecKey
+        if let existing = try getPrivateKey(password: pin) {
+            guard exportCertificate(matching: existing) == nil else { throw NailedCoreError.certificateAlreadyExists }
+            key = existing
+        } else {
+            key = try generateKey(protectionType: .applicationPassword, debugContext: context)
+        }
+        guard let pub = try exportPublicKey(privateKey: key) else { throw NailedCoreError.privateKeyNotFound }
+        let der = try LabCertificate.make(publicKey: pub, commonName: "NailedDebug") { message in
+            try sign(digest: Data(SHA256.hash(data: message)), privateKey: key)
+        }
+        guard let cert = SecCertificateCreateWithData(nil, der as CFData) else {
+            throw NailedCoreError.invalidCertificateData(reason: "Debug certificate")
+        }
+        let item: [CFString: Any] = [kSecClass: kSecClassCertificate, kSecValueRef: cert,
+            kSecUseDataProtectionKeychain: true, kSecAttrAccessGroup: try TokenAccess.group()]
+        let status = SecItemAdd(item as CFDictionary, nil)
+        guard status == errSecSuccess else { throw TokenAccess.failure(status) }
+    }
+    #endif
 
     /// Generate the single identity with a secure enclave key pair
     public func generateIdentity(protectionType: KeyProtectionType) throws {

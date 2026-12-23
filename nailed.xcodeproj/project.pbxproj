@@ -6,6 +6,39 @@
 	objectVersion = 77;
 	objects = {
 
+/* Isolated Debug app and token */
+		D19C0000000000000000001E = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NailedToken/TokenAccess.swift"; sourceTree = SOURCE_ROOT; };
+		D19C0000000000000000001F = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NailedToken/Driver.swift"; sourceTree = SOURCE_ROOT; };
+		D19C00000000000000000020 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NailedToken/TokenMenu.swift"; sourceTree = SOURCE_ROOT; };
+		D19C00000000000000000021 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NailedToken/main.swift"; sourceTree = SOURCE_ROOT; };
+		D19C00000000000000000022 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NailedToken/Certificate.swift"; sourceTree = SOURCE_ROOT; };
+		D19C0000000000000000000A = { isa = PBXGroup; name = NailedToken; children = (D19C0000000000000000001E, D19C0000000000000000001F, D19C00000000000000000020, D19C00000000000000000021, D19C00000000000000000022); sourceTree = "<group>"; };
+		D19C00000000000000000028 = { isa = PBXBuildFile; fileRef = D19C0000000000000000001E; };
+		D19C0000000000000000002A = { isa = PBXBuildFile; fileRef = D19C00000000000000000020; };
+		D19C0000000000000000002B = { isa = PBXBuildFile; fileRef = D19C00000000000000000021; };
+		D19C0000000000000000002C = { isa = PBXBuildFile; fileRef = D19C00000000000000000022; };
+		D19C00000000000000000032 = { isa = PBXBuildFile; fileRef = D19C0000000000000000001E; };
+		D19C00000000000000000033 = { isa = PBXBuildFile; fileRef = D19C0000000000000000001F; };
+		D19C0000000000000000000C = { isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (nailedUITestsLaunchTests.swift, main.swift, NailedCLI.swift); target = D19C00000000000000000001; };
+		D19C0000000000000000000D = { isa = PBXContainerItemProxy; containerPortal = 72A66B7B2E0A8DA800171FA5; proxyType = 1; remoteGlobalIDString = D19C00000000000000000002; remoteInfo = NailedDebugToken; };
+		D19C0000000000000000000E = { isa = PBXTargetDependency; target = D19C00000000000000000002; targetProxy = D19C0000000000000000000D; };
+		D19C0000000000000000000F = { isa = PBXBuildFile; fileRef = D19C00000000000000000004; settings = { ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D19C00000000000000000010 = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (D19C0000000000000000000F,); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		D19C00000000000000000011 = { isa = PBXBuildFile; productRef = 72A66BBB2E0A91E800171FA5; };
+		D19C00000000000000000012 = { isa = PBXBuildFile; productRef = 72A66BB92E0A91E500171FA5; };
+		D19C00000000000000000013 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (D19C00000000000000000011, D19C00000000000000000012,); runOnlyForDeploymentPostprocessing = 0; };
+		D19C00000000000000000014 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		D19C00000000000000000003 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = NailedDebug.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D19C00000000000000000005 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D19C00000000000000000028, D19C0000000000000000002A, D19C0000000000000000002B, D19C0000000000000000002C); runOnlyForDeploymentPostprocessing = 0; };
+		D19C00000000000000000007 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = NailedDebug; PRODUCT_BUNDLE_IDENTIFIER = org.example.NailedDebug; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; SWIFT_VERSION = 5.0; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NAILED_CTK_DEBUG"; SKIP_INSTALL = YES; ENABLE_HARDENED_RUNTIME = YES; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 1.0; INFOPLIST_KEY_LSUIElement = YES; CODE_SIGN_ENTITLEMENTS = NailedToken/Host.entitlements; }; };
+		D19C00000000000000000015 = { isa = XCConfigurationList; buildConfigurations = (D19C00000000000000000007,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		D19C00000000000000000001 = { isa = PBXNativeTarget; buildConfigurationList = D19C00000000000000000015; buildPhases = (D19C00000000000000000005, D19C00000000000000000013, D19C00000000000000000014, D19C00000000000000000010); dependencies = (D19C0000000000000000000E); fileSystemSynchronizedGroups = (72A66B852E0A8DA800171FA5,); packageProductDependencies = (72A66BBB2E0A91E800171FA5, 72A66BB92E0A91E500171FA5,); name = NailedDebug; productName = NailedDebug; productReference = D19C00000000000000000003; productType = "com.apple.product-type.application"; };
+		D19C00000000000000000004 = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = NailedDebugToken.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D19C00000000000000000006 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D19C00000000000000000032, D19C00000000000000000033); runOnlyForDeploymentPostprocessing = 0; };
+		D19C00000000000000000008 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = NailedDebugToken; PRODUCT_BUNDLE_IDENTIFIER = org.example.NailedDebug.Token; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; SWIFT_VERSION = 5.0; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NAILED_CTK_DEBUG"; SKIP_INSTALL = YES; ENABLE_HARDENED_RUNTIME = YES; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 1.0; INFOPLIST_FILE = NailedToken/Info.plist; APPLICATION_EXTENSION_API_ONLY = YES; ENABLE_APP_SANDBOX = YES; CODE_SIGN_ENTITLEMENTS = NailedToken/Token.entitlements; }; };
+		D19C00000000000000000016 = { isa = XCConfigurationList; buildConfigurations = (D19C00000000000000000008,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		D19C00000000000000000002 = { isa = PBXNativeTarget; buildConfigurationList = D19C00000000000000000016; buildPhases = (D19C00000000000000000006); dependencies = ();  name = NailedDebugToken; productName = NailedDebugToken; productReference = D19C00000000000000000004; productType = "com.apple.product-type.app-extension"; };
+
 /* Begin PBXBuildFile section */
 		72A66BBA2E0A91E500171FA5 /* Crypto in Frameworks */ = {isa = PBXBuildFile; productRef = 72A66BB92E0A91E500171FA5 /* Crypto */; };
 		72A66BBC2E0A91E800171FA5 /* X509 in Frameworks */ = {isa = PBXBuildFile; productRef = 72A66BBB2E0A91E800171FA5 /* X509 */; };
@@ -49,6 +82,7 @@
 		72A66B852E0A8DA800171FA5 /* nailed */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
+				D19C0000000000000000000C,
 				72F42A592E8835FA0017BDC5 /* Exceptions for "nailed" folder in "nailed" target */,
 			);
 			path = nailed;
@@ -97,6 +131,7 @@
 		72A66B7A2E0A8DA800171FA5 = {
 			isa = PBXGroup;
 			children = (
+				D19C0000000000000000000A,
 				72A66B852E0A8DA800171FA5 /* nailed */,
 				72A66B972E0A8DA900171FA5 /* nailedTests */,
 				72A66BA12E0A8DA900171FA5 /* nailedUITests */,
@@ -108,6 +143,7 @@
 		72A66B842E0A8DA800171FA5 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				D19C00000000000000000003, D19C00000000000000000004,
 				72A66B832E0A8DA800171FA5 /* nailed.app */,
 				72A66B942E0A8DA900171FA5 /* nailedTests.xctest */,
 				72A66B9E2E0A8DA900171FA5 /* nailedUITests.xctest */,
@@ -239,6 +275,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				D19C00000000000000000001, D19C00000000000000000002,
 				72A66B822E0A8DA800171FA5 /* nailed */,
 				72A66B932E0A8DA900171FA5 /* nailedTests */,
 				72A66B9D2E0A8DA900171FA5 /* nailedUITests */,
