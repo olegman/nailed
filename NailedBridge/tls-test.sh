@@ -19,8 +19,12 @@ if [[ -z $vpn ]] && command -v brew >/dev/null; then
   vpn="$(brew --prefix openvpn)/sbin/openvpn"
 fi
 [[ -x $vpn ]] || stop "Install OpenVPN 2.6+ with brew install openvpn"
-help=$("$vpn" --help 2>&1 || true)
-[[ $help == *--peer-fingerprint* ]] || stop "Need OpenVPN with --peer-fingerprint"
+# Help text is not a capability list. The TLS server always requires the pin.
+vpn_info=$("$vpn" --version 2>&1 || true)
+vpn_banner=${vpn_info%%$'\n'*}
+echo "Server: $vpn ($vpn_banner)"
+[[ $vpn_banner =~ ^OpenVPN[[:space:]]2\.([0-9]+)\. && ${BASH_REMATCH[1]} -ge 6 ]] ||
+  stop "Expected OpenVPN 2.6+ from Homebrew"
 empty_only() {
   local state
   state=$("$cli" status)
