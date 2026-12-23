@@ -37,7 +37,12 @@ control="$app/Contents/Helpers/NailedXPCControl"
 verify() {
     local binary="$1" identifier="$2"
     codesign --verify --strict -R="anchor apple generic and identifier \"$identifier\" and certificate leaf[subject.OU] = \"$team\"" "$binary"
-    codesign -d --entitlements - "$binary" > "$root/rights.plist" 2>/dev/null
+    # The default display format starts with [Dict], which PlistBuddy cannot parse.
+    codesign -d --xml --entitlements - "$binary" > "$root/rights.plist" 2>/dev/null
+    if [[ ! -s $root/rights.plist ]] || ! plutil -lint -s "$root/rights.plist"; then
+        echo "STOP: could not read signed entitlements as XML on $identifier"
+        exit 1
+    fi
     /usr/libexec/PlistBuddy -c "Print :com.apple.security.application-groups:0" "$root/rights.plist" | grep -Fx "$team.io.github.olegman.NailedXPC" >/dev/null || {
         echo "STOP: missing test app group on $identifier"; exit 1;
     }
