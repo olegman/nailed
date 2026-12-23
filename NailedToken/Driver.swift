@@ -10,6 +10,18 @@ final class NailedTokenDriver: TKTokenDriver, TKTokenDriverDelegate {
     }
 
     func tokenDriver(_ driver: TKTokenDriver, tokenFor configuration: TKToken.Configuration) throws -> TKToken {
+        if configuration.instanceID.hasPrefix(SocketProbe.prefix) {
+            let instance = configuration.instanceID
+            var report = try SocketProbe.report(instance)
+            let token = ProbeToken(tokenDriver: driver, instanceID: instance)
+            guard let data = configuration.configurationData, let path = String(data: data, encoding: .utf8),
+                  let team = try TokenAccess.group().split(separator: ".").first else { return token }
+            let result = DebugPeer.check(path: path, team: String(team))
+            report[kSecValueData] = Data(result.utf8)
+            report[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            SecItemAdd(report as CFDictionary, nil)
+            return token
+        }
         guard configuration.instanceID == TokenAccess.instance else { throw TKError(.tokenNotFound) }
         return NailedToken(tokenDriver: driver, instanceID: configuration.instanceID)
     }
@@ -95,5 +107,16 @@ final class NailedSession: TKTokenSession, TKTokenSessionDelegate {
         defer { context.invalidate() }
         do { return try identity.sign(dataToSign, context: context) }
         catch { throw TKError(.authenticationFailed) }
+    }
+}
+
+final class ProbeToken: TKToken, TKTokenDelegate {
+    override init(tokenDriver: TKTokenDriver, instanceID: TKToken.InstanceID) {
+        super.init(tokenDriver: tokenDriver, instanceID: instanceID)
+        delegate = self
+    }
+
+    func createSession(_ token: TKToken) throws -> TKTokenSession {
+        throw TKError(.objectNotFound)
     }
 }

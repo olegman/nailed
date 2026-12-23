@@ -10,6 +10,12 @@ struct TokenMenu: View {
 
     var body: some View {
         Text("NailedDebug • isolated test")
+        Button("Check debug socket") {
+            Task { @MainActor in
+                do { let result = try await probe(); NSApp.activate(); notify(result) }
+                catch { notify(error.localizedDescription) }
+            }
+        }.disabled(!app.serverStatus.isRunning)
         Button("Prepare test identity…") {
             perform {
                 try withPIN("Choose a new test PIN (8+ characters). Use the same PIN to resume.") { pin in
@@ -39,6 +45,68 @@ struct TokenMenu: View {
                 notify("Test token disabled and saved PIN cleared.")
             }
         }
+    }
+
+    private func probe() async throws -> String {
+        let config = try driver()
+        let instance = SocketProbe.prefix + UUID().uuidString
+        let report = try SocketProbe.report(instance)
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("NailedDebug.sock").path
+        let team = String(try TokenAccess.group().prefix(10))
+        let baseline = await Task.detached { DebugPeer.check(path: path, team: team) }.value
+        guard baseline.hasPrefix("PASS") else { return "Host • " + baseline }
+        var lookup = report
+        lookup[kSecReturnData] = true
+        let token = config.addTokenConfiguration(for: instance)
+        defer {
+            config.removeTokenConfiguration(for: instance)
+            SecItemDelete(report as CFDictionary)
+        }
+        token.configurationData = Data(path.utf8)
+        // A public-only placeholder forces CTK to instantiate this diagnostic driver.
+        let tag = Data(instance.utf8)
+        guard let key = TKTokenKeychainKey(certificate: nil, objectID: tag) else { throw TKError(.badParameter) }
+        key.keyType = kSecAttrKeyTypeECSECPrimeRandom as String
+        key.keySizeInBits = 256
+        let expected = P256.Signing.PrivateKey().publicKey.x963Representation
+        key.publicKeyData = expected
+        key.applicationTag = tag
+        key.label = instance
+        key.canSign = true
+        key.canDecrypt = false
+        key.canPerformKeyExchange = false
+        key.isSuitableForLogin = false
+        key.constraints = [NSNumber(value: TKTokenOperation.signData.rawValue): NSNumber(value: true)]
+        token.keychainItems = [key]
+        for attempt in 0..<32 {
+            try await Task.sleep(nanoseconds: 250_000_000)
+            var data: CFTypeRef?
+            let status = SecItemCopyMatching(lookup as CFDictionary, &data)
+            if status == errSecSuccess, let bytes = data as? Data {
+                return "Extension • " + String(decoding: bytes, as: UTF8.self)
+            }
+            guard status == errSecItemNotFound else { throw TokenAccess.failure(status) }
+            if attempt == 2 || attempt == 12 {
+                await Task.detached { Self.activateProbe(tag: tag, expected: expected) }.value
+            }
+        }
+        return "No extension report. Socket access unknown."
+    }
+
+    nonisolated private static func activateProbe(tag: Data, expected: Data) {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        let query: [CFString: Any] = [kSecClass: kSecClassKey, kSecAttrKeyClass: kSecAttrKeyClassPrivate,
+            kSecAttrApplicationTag: tag, kSecAttrAccessGroup: "com.apple.token",
+            kSecUseDataProtectionKeychain: true, kSecReturnRef: true, kSecUseAuthenticationContext: context]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let result, CFGetTypeID(result) == SecKeyGetTypeID() else { return }
+        let key = result as! SecKey
+        guard let publicKey = SecKeyCopyPublicKey(key),
+              (try? TokenAccess.publicBytes(publicKey)) == expected else { return }
+        // Trigger the temporary driver only. ProbeToken always rejects session creation.
+        _ = SecKeyCreateSignature(key, .ecdsaSignatureDigestX962SHA256, Data(repeating: 0, count: 32) as CFData, nil)
     }
 
     private func perform(_ action: () throws -> Void) {

@@ -5,6 +5,11 @@ import CryptoTokenKit
 @main
 enum Smoke {
     static func main() throws {
+        let sample = "/var/folders/xx/example/T/NailedDebug.sock"
+        for bad in ["/tmp/other.sock", sample + ".other", "/var/folders/../T/NailedDebug.sock"] {
+            precondition(DebugPeer.check(path: bad, team: "ABCDEFGHIJ") == "Invalid test path or team")
+        }
+        precondition(DebugPeer.check(path: sample, team: "bad") == "Invalid test path or team")
         let key = P256.Signing.PrivateKey()
         let der = try LabCertificate.make(publicKey: key.publicKey.x963Representation, commonName: "NailedDebug") {
             try key.signature(for: $0).derRepresentation
