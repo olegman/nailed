@@ -2,7 +2,9 @@
 # One local TLS handshake. No server-side tunnel or listening on the LAN.
 set -euo pipefail
 umask 077
+profile=NailedLab-TLS.ovpn
 case "${1:-}" in
+  --touch-id) prepare=no; profile=NailedLab-TouchID.ovpn ;;
   --prepare-only) prepare=yes ;;
   "") prepare=no ;;
   *) exit 2 ;;
@@ -38,7 +40,7 @@ openssl req -new -sha256 -nodes -newkey rsa:2048 -config ca.cnf -subj /CN=Nailed
 openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -set_serial 2 -days 1 \
   -sha256 -extfile ca.cnf -extensions server -out server.pem
 openssl verify -purpose sslserver -CAfile ca.pem server.pem
-cat > NailedLab-TLS.ovpn <<'PROFILE'
+cat > "$profile" <<'PROFILE'
 client
 dev tun
 proto tcp-client
@@ -50,14 +52,14 @@ route-nopull
 connect-retry-max 1
 <ca>
 PROFILE
-cat ca.pem >> NailedLab-TLS.ovpn
-echo '</ca>' >> NailedLab-TLS.ovpn
+cat ca.pem >> "$profile"
+echo '</ca>' >> "$profile"
 if [[ $prepare == yes ]]; then
-  openssl x509 -in NailedLab-TLS.ovpn -noout -subject
+  openssl x509 -in "$profile" -noout -subject
   exit 0
 fi
-echo "Import $lab/NailedLab-TLS.ovpn and assign the lab token. Ctrl+C to stop."
-open -R "$lab/NailedLab-TLS.ovpn"
+echo "Import $lab/$profile and assign the lab token. Ctrl+C to stop."
+open -R "$lab/$profile"
 "$vpn" --dev null --local 127.0.0.1 --port 49171 --proto tcp-server \
   --tls-server --dh none --cert server.pem --key server.key \
   --peer-fingerprint "$fingerprint" --remote-cert-tls client \

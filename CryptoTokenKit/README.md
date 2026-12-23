@@ -74,12 +74,32 @@ Hardware Tokens → NailedLab и нажми Connect. В запросе PIN ис�
 из Connect. Временные файлы удаляются при выходе скрипта. При повторном запуске
 импортируй свежий профиль, так как серверный CA создаётся заново.
 
+## Эксперимент с Touch ID
+
+Останови прошлую проверку через Ctrl+C, оставь PIN-токен зарегистрированным.
+В обновлённом NailedLab выбери Touch ID → Create test token. При создании
+сертификата и проверке подписи возможны два запроса Touch ID. Скопируй
+SHA-256 именно для NailedLab-TouchID. Запусти из CryptoTokenKit
+`bash tls-lab.sh --touch-id` и вставь отпечаток сертификата.
+
+Импортируй NailedLab-TouchID.ovpn, назначь сертификат NailedLab-TouchID
+и нажми Connect. Если клиент требует PIN, нажми Cancel. Проверь, появился ли
+системный запрос Touch ID именно при подключении и есть ли на сервере
+`[NailedLab-TouchID] Peer Connection Initiated`. Отключись после первой попытки
+и останови сервер. Для удаления только нового токена выбери Touch ID →
+Remove test token и проверь имя в диалоге.
+
+Для каждого запроса подписи используется новый контекст. Защиту обеспечивает
+biometryCurrentSet в Secure Enclave. Изменение набора отпечатков может сделать
+тестовый ключ недоступным. Показ системного диалога из расширения и поведение
+клиента проверяются на реальном Mac.
+
 ## Scope and checks
 
 The standalone project does not build or start the original nailed app. No PKCS#11
 socket, shared keychain group, production credentials or imported private keys.
 CTK configuration contains a device-bound Secure Enclave representation protected
-by an application password. The extension discards its authentication context after
+by an application password or the current biometric set. The extension discards its authentication context after
 one signing attempt. Registration does not prove a third-party client can sign.
 
 From this directory, `bash build.sh` builds unsigned-for-distribution bundles only.

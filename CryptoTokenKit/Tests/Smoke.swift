@@ -18,6 +18,17 @@ enum Smoke {
         let items = try LabIdentity.items(certificate: cert, publicKey: pub)
         let keyItem = items[1] as! TKTokenKeychainKey
         precondition(keyItem.canSign && !keyItem.canDecrypt && !keyItem.canPerformKeyExchange)
+        let op = NSNumber(value: TKTokenOperation.signData.rawValue)
+        precondition(keyItem.constraints?[op] as? String == "PIN")
+        precondition(LabIdentity.Mode.pin.rawValue == "lab" && LabIdentity.Mode.touch.rawValue != "lab")
+        let touchDER = try LabCertificate.make(publicKey: issuer.publicKey.x963Representation, mode: .touch) {
+            try issuer.signature(for: $0).derRepresentation
+        }
+        let touch = SecCertificateCreateWithData(nil, touchDER as CFData)!
+        let touchItems = try LabIdentity.items(certificate: touch, publicKey: pub, mode: .touch)
+        precondition(SecCertificateCopySubjectSummary(touch) as String? == "NailedLab-TouchID")
+        precondition(touchItems[1].constraints?[op] as? Bool == true)
+        precondition(touchItems[1].objectID as? Data != keyItem.objectID as? Data)
         let id = Data(SHA256.hash(data: der))
         precondition(keyItem.objectID as? Data == id && items[0].objectID as? Data == id)
         let secret = P256.Signing.PrivateKey()

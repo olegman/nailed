@@ -5,7 +5,11 @@ import Security
 enum LabIdentity {
     // Never fall back to the installed app's tag, socket or access group.
     static let driverID = "io.github.olegman.NailedLab.Token"
-    static let instance = "lab"
+    enum Mode: String {
+        case pin = "lab"
+        case touch = "lab-touch-id"
+        var label: String { self == .touch ? "NailedLab-TouchID" : "NailedLab" }
+    }
     static let constraint = "PIN"
 
     static func publicBytes(_ key: SecKey) throws -> Data {
@@ -14,7 +18,7 @@ enum LabIdentity {
         return bytes
     }
 
-    static func items(certificate: SecCertificate, publicKey: SecKey) throws -> [TKTokenKeychainItem] {
+    static func items(certificate: SecCertificate, publicKey: SecKey, mode: Mode = .pin) throws -> [TKTokenKeychainItem] {
         guard let certKey = SecCertificateCopyKey(certificate),
               try publicBytes(certKey) == publicBytes(publicKey) else { throw TKError(.badParameter) }
         let id = Data(SHA256.hash(data: SecCertificateCopyData(certificate) as Data))
@@ -22,13 +26,15 @@ enum LabIdentity {
               let key = TKTokenKeychainKey(certificate: certificate, objectID: id) else {
             throw TKError(.corruptedData)
         }
-        cert.label = "NailedLab"
-        key.label = "NailedLab"
+        cert.label = mode.label
+        key.label = mode.label
         key.canSign = true
         key.canDecrypt = false
         key.canPerformKeyExchange = false
         key.isSuitableForLogin = false
-        key.constraints = [NSNumber(value: TKTokenOperation.signData.rawValue): constraint]
+        // For Touch ID the Secure Enclave enforces authentication during signing.
+        let rule: AnyObject = mode == .touch ? NSNumber(value: true) : constraint as NSString
+        key.constraints = [NSNumber(value: TKTokenOperation.signData.rawValue): rule]
         return [cert, key]
     }
 }

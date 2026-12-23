@@ -1,6 +1,7 @@
 import CryptoTokenKit
 import LocalAuthentication
 import CryptoKit
+import OSLog
 
 @objc(NailedLabDriver)
 final class NailedLabDriver: TKTokenDriver, TKTokenDriverDelegate {
@@ -10,7 +11,7 @@ final class NailedLabDriver: TKTokenDriver, TKTokenDriverDelegate {
     }
 
     func tokenDriver(_ driver: TKTokenDriver, tokenFor configuration: TKToken.Configuration) throws -> TKToken {
-        guard configuration.instanceID == LabIdentity.instance else { throw TKError(.tokenNotFound) }
+        guard LabIdentity.Mode(rawValue: configuration.instanceID) != nil else { throw TKError(.tokenNotFound) }
         return LabToken(tokenDriver: driver, instanceID: configuration.instanceID)
     }
 }
@@ -26,7 +27,8 @@ final class LabToken: TKToken, TKTokenDelegate {
               let cert = configuration.keychainItems.compactMap({ $0 as? TKTokenKeychainCertificate }).first,
               let parsed = SecCertificateCreateWithData(nil, cert.data as CFData),
               let pub = SecCertificateCopyKey(parsed) else { throw TKError(.objectNotFound) }
-        return LabSession(token: self, blob: blob, id: Data(SHA256.hash(data: cert.data)),
+        guard let mode = LabIdentity.Mode(rawValue: configuration.instanceID) else { throw TKError(.tokenNotFound) }
+        return LabSession(token: self, mode: mode, blob: blob, id: Data(SHA256.hash(data: cert.data)),
                           publicKey: try LabIdentity.publicBytes(pub))
     }
 }
@@ -41,11 +43,13 @@ final class PINOperation: TKTokenPasswordAuthOperation {
 }
 
 final class LabSession: TKTokenSession, TKTokenSessionDelegate {
+    let mode: LabIdentity.Mode
     let blob: Data
     let id: Data
     let publicKey: Data
     var context: LAContext?
-    init(token: TKToken, blob: Data, id: Data, publicKey: Data) {
+    init(token: TKToken, mode: LabIdentity.Mode, blob: Data, id: Data, publicKey: Data) {
+        self.mode = mode
         self.blob = blob
         self.id = id
         self.publicKey = publicKey
@@ -55,7 +59,7 @@ final class LabSession: TKTokenSession, TKTokenSessionDelegate {
 
     func tokenSession(_ session: TKTokenSession, beginAuthFor operation: TKTokenOperation,
                       constraint: Any) throws -> TKTokenAuthOperation {
-        guard operation == .signData, constraint as? String == LabIdentity.constraint else {
+        guard mode == .pin, operation == .signData, constraint as? String == LabIdentity.constraint else {
             throw TKError(.badParameter)
         }
         let auth = PINOperation()
@@ -76,6 +80,18 @@ final class LabSession: TKTokenSession, TKTokenSessionDelegate {
         else { throw TKError(.badParameter) }
         let request = try SigningRequest(data: dataToSign, key: keyObjectID, expected: id,
                                          algorithm: .ecdsaSignatureDigestX962SHA256)
+        if mode == .touch {
+            do {
+                let auth = try LabStore.context(mode: .touch)
+                defer { auth.invalidate() }
+                return try LabStore.sign(request, blob: blob, context: auth, matching: publicKey)
+            } catch {
+                let log = Logger(subsystem: LabIdentity.driverID, category: "TouchID")
+                let cause = error as NSError
+                log.error("Touch ID signing failed: \(cause.domain, privacy: .public) \(cause.code)")
+                throw TKError(.authenticationFailed)
+            }
+        }
         guard let context else { throw TKError(.authenticationNeeded) }
         defer { context.invalidate(); self.context = nil }
         do { return try LabStore.sign(request, blob: blob, context: context, matching: publicKey) }
