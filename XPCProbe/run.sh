@@ -108,6 +108,7 @@ run_one() {
         plutil -insert ProgramArguments.1 -string relay "$file"
         plutil -insert ProgramArguments.2 -string "$relay_id" "$file"
         plutil -insert ProgramArguments.3 -string "$fingerprint" "$file"
+        plutil -insert ProgramArguments.4 -string "$issued" "$file"
     else
         plutil -insert ProgramArguments.1 -string "probe" "$file"
         plutil -insert ProgramArguments.2 -string "$kind" "$file"
@@ -137,17 +138,21 @@ run_one() {
             return 1
         fi
         cat "$out"
-        echo "Import NailedXPC-Relay.ovpn, choose NailedXPC Relay, connect once."
-        bash ../CryptoTokenKit/tls-lab.sh --relay <<< "$fingerprint" >"$root/tls.log" 2>&1 &
+        local name="NailedXPC-${relay_id:6:8}" pinned
+        pinned=$(awk '/^READY relay / {print $3; exit}' "$out")
+        [[ $pinned =~ ^([0-9A-F]{2}:){31}[0-9A-F]{2}$ && $pinned != "$fingerprint" ]] || return 1
+        echo "Hardware Token: $name"
+        echo "Import the fresh NailedXPC-Relay.ovpn and connect once."
+        bash ../CryptoTokenKit/tls-lab.sh --relay <<< "$pinned" >"$root/tls.log" 2>&1 &
         tls_pid=$!
         for ((i=0;i<290;i++)); do
-            if grep -Fq '[NailedDebug] Peer Connection Initiated' "$root/tls.log"; then break; fi
+            if grep -Fq "[$name] Peer Connection Initiated" "$root/tls.log"; then break; fi
             if grep -q '^STOP:' "$out" || ! kill -0 "$tls_pid" 2>/dev/null; then break; fi
             sleep 1
         done
         cat "$out"
         tail -18 "$root/tls.log"
-        if grep -q '^PASS: XPC relay verified' "$out" && grep -Fq '[NailedDebug] Peer Connection Initiated' "$root/tls.log"; then
+        if grep -q '^PASS: XPC relay verified' "$out" && grep -Fq "[$name] Peer Connection Initiated" "$root/tls.log"; then
             echo "PASS: XPC relay + loopback TLS"
         else
             echo "STOP: both XPC signature and server handshake are required"
@@ -177,11 +182,17 @@ fi
 if [[ $mode == relay ]]; then
     if [[ ${PLAN_ONLY:-0} == 1 ]]; then
         relay_id="relay-$(uuidgen)"
+        issued=PLAN
     else
         grep -q '^PASS: sandbox control' "$root/control.out" || exit 1
         relay_id="relay-$(uuidgen)"
         echo "Manual cleanup if interrupted: '$app/Contents/MacOS/NailedXPC' cleanup '$relay_id'"
-        "$app/Contents/MacOS/NailedXPC" prepare "$relay_id" "$fingerprint"
+        "$app/Contents/MacOS/NailedXPC" prepare "$relay_id" "$fingerprint" >"$root/prepare.out" || {
+            cat "$root/prepare.out"
+            exit 1
+        }
+        issued=$(sed -n 's/^CERT //p' "$root/prepare.out")
+        [[ -n $issued ]] || exit 1
     fi
 fi
 run_one "$mode"

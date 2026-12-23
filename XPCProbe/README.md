@@ -50,13 +50,16 @@ Use the source fingerprint from a successful certificate probe.
 bash XPCProbe/run.sh TEAMID relay 'COLON-SEPARATED-SHA256'
 ```
 
-Enter the existing debug PIN only in the NailedXPC secure field. The host uses
+Enter the existing debug PIN only in the NailedXPC secure field. NailedDebug
+signs a fresh self-signed client certificate with its existing test key. The
+original fingerprint checks the source. The loopback server pins the fresh
+certificate and checks its per-run name. The host uses
 its own local Keychain group and a fresh account per run. Touch ID unlocks
 one attempt. The host deletes the item before sending LOGIN to the verified
 NailedDebug socket. The extension receives only the certificate and signature.
 
 Import the newly revealed NailedXPC-Relay.ovpn into OpenVPN Connect, select
-NailedXPC Relay (subject NailedDebug), and connect once. Cancel with Ctrl+C
+the exact NailedXPC-XXXXXXXX shown on the Hardware Token line, and connect once. Cancel with Ctrl+C
 if the token is ambiguous. Approve Touch ID only immediately after connecting.
 The probe authenticates the extension, but cannot identify which app requested
 the signature. Use an isolated test session. A pass requires both a verified
