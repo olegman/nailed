@@ -27,6 +27,13 @@ struct TokenMenu: View {
             }
         }.disabled(app.hasCertificate)
         Button("Enable CryptoTokenKit") { perform { try enable() } }
+        Button("Pause CryptoTokenKit") {
+            perform {
+                let removed = try unregisterIdentity()
+                let status = removed ? "NailedDebug token paused." : "NailedDebug token already inactive."
+                notify(status + " Saved PIN unchanged. Use Enable CryptoTokenKit to resume.")
+            }
+        }
         Button("Use Touch ID…") { perform { try save() } }
         Button("Show SHA-256") { perform { try showFingerprint(identity()) } }
         Button("Forget saved PIN") {
@@ -37,10 +44,7 @@ struct TokenMenu: View {
         }
         Button("Disable CryptoTokenKit") {
             perform {
-                let config = try driver()
-                if config.tokenConfigurations[TokenAccess.instance] != nil {
-                    config.removeTokenConfiguration(for: TokenAccess.instance)
-                }
+                _ = try unregisterIdentity()
                 try forget()
                 notify("Test token disabled and saved PIN cleared.")
             }
@@ -168,6 +172,13 @@ struct TokenMenu: View {
         guard let driver = TKTokenDriver.Configuration.driverConfigurations[TokenAccess.driverID]
         else { throw TKError(.tokenNotFound) }
         return driver
+    }
+
+    private func unregisterIdentity() throws -> Bool {
+        let config = try driver()
+        guard config.tokenConfigurations[TokenAccess.instance] != nil else { return false }
+        config.removeTokenConfiguration(for: TokenAccess.instance)
+        return true
     }
 
     private func enable() throws {
