@@ -22,3 +22,28 @@ request a signature, so only approve expected prompts. Keep both apps open.
 Disable and Forget PIN removes the Bridge token and its saved PIN.
 Quitting stops the temporary XPC signer but preserves the registration.
 No installer, production signing or notarization is included.
+
+## One loopback handshake with upstream 1.4.0
+
+Use only a dedicated home test Mac with an empty official nailed identity,
+OpenVPN 2.6+ (Homebrew) and OpenVPN Connect. Keep nailed and Bridge running.
+From the repository root run `bash NailedBridge/tls-test.sh --init` once.
+Confirm with HOME only on that test machine. Upstream clears records with
+its identity tag during creation. The script checks for an empty identity
+twice and never confirms an overwrite. Avoid concurrent identity changes.
+Use a fresh test PIN in the system prompts. If setup fails after generation,
+stop and inspect the error before doing anything else.
+
+Compare **Show Certificate** with the printed SHA-256, then **Enable with
+Touch ID** using the test PIN. Import the new profile revealed in Finder,
+choose the exact printed Hardware Token and connect once. Approve only the
+expected Touch ID request. Look for PASS in Terminal and disconnect.
+The server exits after TLS authentication without providing a tunnel.
+A disconnect in Connect is expected. PASS alone cannot confirm which
+biometric prompts appeared.
+
+Ctrl+C stops the server and clears temporary files. The CA is never installed.
+The key and seven-day client certificate stay in nailed. Repeat with
+`bash NailedBridge/tls-test.sh` and import the fresh profile each time.
+Remove test profiles from Connect and use **Disable and Forget PIN** in
+Bridge when done. Neither operation removes the original nailed identity.
