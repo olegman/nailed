@@ -13,10 +13,16 @@ enum LabCertificate {
     private static func seq(_ parts: Data...) -> Data { der(0x30, parts.reduce(Data(), +)) }
     private static func oid(_ bytes: UInt8...) -> Data { der(6, Data(bytes)) }
 
+    #if !NAILED_CTK_DEBUG
     static func make(publicKey: Data, mode: LabIdentity.Mode = .pin, sign: (Data) throws -> Data) throws -> Data {
+        try make(publicKey: publicKey, commonName: mode.label, sign: sign)
+    }
+    #endif
+
+    static func make(publicKey: Data, commonName: String, sign: (Data) throws -> Data) throws -> Data {
         guard publicKey.count == 65, publicKey.first == 4 else { throw TKError(.badParameter) }
         let algorithm = seq(oid(42,134,72,206,61,4,3,2))
-        let name = seq(der(0x31, seq(oid(85,4,3), der(12, Data(mode.label.utf8)))))
+        let name = seq(der(0x31, seq(oid(85,4,3), der(12, Data(commonName.utf8)))))
         let clock = DateFormatter()
         clock.locale = Locale(identifier: "en_US_POSIX")
         clock.timeZone = TimeZone(secondsFromGMT: 0)

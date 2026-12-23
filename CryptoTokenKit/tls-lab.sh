@@ -4,6 +4,7 @@ set -euo pipefail
 umask 077
 profile=NailedLab-TLS.ovpn
 case "${1:-}" in
+  --debug) prepare=no; profile=NailedDebug.ovpn ;;
   --touch-id) prepare=no; profile=NailedLab-TouchID.ovpn ;;
   --prepare-only) prepare=yes ;;
   "") prepare=no ;;
@@ -16,7 +17,7 @@ if [[ $prepare == no ]]; then
   fi
   [[ -x $vpn ]] || { echo "Install OpenVPN 2.6+ with brew install openvpn"; exit 1; }
 fi
-read -r -p 'NailedLab client SHA-256: ' fingerprint
+read -r -p 'Client SHA-256: ' fingerprint
 [[ $fingerprint =~ ^([[:xdigit:]]{2}:){31}[[:xdigit:]]{2}$ ]] || { echo "Expected 32 colon-separated bytes"; exit 1; }
 lab=$(mktemp -d)
 trap 'rm -rf "$lab"' EXIT

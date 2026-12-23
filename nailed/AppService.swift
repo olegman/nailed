@@ -31,7 +31,12 @@ final class AppService: ObservableObject {
         self.log = logger
         self.logFileURL = (logger as? NailedLogger)?.logFileURL
             ?? NailedLogger.shared.logFileURL
+        #if NAILED_CTK_DEBUG
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("NailedDebug.sock").path
+        self.server = UnixSigningServer(core: nil, socketPath: path, logger: logger)
+        #else
         self.server = UnixSigningServer(core: nil, logger: logger)
+        #endif
         server.onStatusChange = { [weak self] status in
             DispatchQueue.main.async {
                 self?.serverStatus = status

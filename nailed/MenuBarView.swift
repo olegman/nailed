@@ -16,6 +16,10 @@ struct MenuBarView: View {
             .font(.callout)
             .foregroundColor(.secondary)
             Divider()
+            #if NAILED_CTK_DEBUG
+            TokenMenu()
+            Divider()
+            #endif
             showLogButton
             Divider()
             Button("Quit") {
