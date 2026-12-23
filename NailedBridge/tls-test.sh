@@ -8,7 +8,12 @@ stop() { echo "STOP: $*" >&2; exit 1; }
 app=/Applications/nailed.app
 cli=$app/Contents/MacOS/nailed
 /usr/bin/codesign --verify --strict -R='anchor apple generic and identifier "com.ne-bknn.nailed" and certificate leaf[subject.OU] = "6RQQWGRA2K"' "$app"
-[[ $("$cli" --version) == 1.4.0 ]] || stop "Expected nailed 1.4.0"
+# Release builds embed the exact git tag, including its leading v.
+version=$("$cli" --version) || stop "nailed --version failed"
+case "$version" in
+  1.4.0|v1.4.0) ;;
+  *) stop "Expected nailed 1.4.0 or v1.4.0, got $(printf '%q' "$version")" ;;
+esac
 vpn=$(command -v openvpn || true)
 if [[ -z $vpn ]] && command -v brew >/dev/null; then
   vpn="$(brew --prefix openvpn)/sbin/openvpn"
