@@ -3,8 +3,37 @@ import CryptoKit
 import CryptoTokenKit
 import LocalAuthentication
 
+enum InterfaceLanguage: String {
+    case system, ru, en
+    static let key = "InterfaceLanguage"
+
+    func resolved(_ preferences: [String] = Locale.preferredLanguages) -> Self {
+        guard self == .system else { return self }
+        for identifier in preferences {
+            switch Locale(identifier: identifier).language.languageCode?.identifier {
+            case "ru": return .ru
+            case "en": return .en
+            default: continue
+            }
+        }
+        return .en
+    }
+
+    static var current: Self {
+        let choice = UserDefaults.standard.string(forKey: key) ?? ""
+        return (Self(rawValue: choice) ?? .system).resolved()
+    }
+
+    var locale: Locale { Locale(identifier: self == .ru ? "ru_RU" : "en_US") }
+}
+
+func tr(_ russian: String, _ english: String) -> String {
+    InterfaceLanguage.current == .ru ? russian : english
+}
+
 struct TokenIdentity {
     let certificate: SecCertificate
+    let expires: Date
     let id: Data
 
     init(der: Data) throws {
@@ -24,6 +53,7 @@ struct TokenIdentity {
         guard let start = date(kSecOIDX509V1ValidityNotBefore), let end = date(kSecOIDX509V1ValidityNotAfter),
               start <= now, end >= now else { throw TokenError.certificate }
         certificate = cert
+        expires = Date(timeIntervalSinceReferenceDate: end)
         id = Data(SHA256.hash(data: der))
     }
 
@@ -51,9 +81,17 @@ enum TokenError: String, LocalizedError {
     case requiresPIN = "Choose an existing nailed identity protected by an application password."
     case certificate = "A current certificate matching the nailed P-256 key is required."
     case conflict = "Disable the previous token before enabling a different identity."
-    case unavailable = "Set up Touch ID before enabling the token."
+    case unavailable = "Set up Touch ID before enabling biometric signing."
     case duplicate = "A saved PIN already exists. Disable the token to clear it before trying again."
-    var errorDescription: String? { rawValue }
+    var errorDescription: String? {
+        switch self {
+        case .requiresPIN: tr("Выбери существующий ключ nailed с защитой PIN.", rawValue)
+        case .certificate: tr("Нужен действующий сертификат для ключа P-256 из nailed.", rawValue)
+        case .conflict: tr("Перед сменой ключа отключи предыдущий токен.", rawValue)
+        case .unavailable: tr("Сначала настрой Touch ID в macOS.", rawValue)
+        case .duplicate: tr("PIN уже сохранён. Отключи токен, чтобы удалить PIN, и попробуй снова.", rawValue)
+        }
+    }
 }
 
 enum TokenAccess {
@@ -84,11 +122,39 @@ enum TokenAccess {
         return query
     }
 
+    static func restorationMode(id: Data, manualID: Data?,
+                                checkSaved: (Data) throws -> Void = requireSavedEntry) throws -> TokenXPC.Mode {
+        if let manualID {
+            guard manualID == id else { throw TokenError.conflict }
+            return .manual
+        }
+        try checkSaved(id)
+        return .touchID
+    }
+
+    static func requireSavedEntry(id: Data) throws {
+        var query = try query(id: id)
+        let context = LAContext()
+        context.localizedReason = tr("Nailed Bridge • Проверить регистрацию этого сертификата", "Nailed Bridge • Check registration for this certificate")
+        context.localizedFallbackTitle = ""
+        defer { context.invalidate() }
+        query[kSecUseAuthenticationContext] = context
+        query[kSecMatchLimit] = kSecMatchLimitOne
+        query[kSecReturnAttributes] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess else { throw failure(status) }
+        guard let attributes = result as? [String: Any],
+              attributes[kSecAttrAccount as String] as? String == id.base64EncodedString(),
+              attributes[kSecAttrService as String] as? String == service
+        else { throw TokenError.conflict }
+    }
+
     static func withPIN(id: Data, sign: (Data) throws -> Data) throws -> Data {
         var query = try query(id: id)
         let auth = LAContext()
         defer { auth.invalidate() }
-        auth.localizedReason = "Nailed Bridge • Approve one signature with nailed"
+        auth.localizedReason = tr("Nailed Bridge • Подтвердить одну подпись через nailed", "Nailed Bridge • Approve one signature with nailed")
         auth.localizedFallbackTitle = ""
         query[kSecUseAuthenticationContext] = auth
         query[kSecReturnData] = true
@@ -111,8 +177,8 @@ enum TokenAccess {
         guard status == errSecSuccess else { throw failure(status) }
     }
 
-    static func forget() throws {
-        let status = SecItemDelete(try query(id: nil) as CFDictionary)
+    static func forget(id: Data? = nil) throws {
+        let status = SecItemDelete(try query(id: id) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw failure(status) }
     }
 }

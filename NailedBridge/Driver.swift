@@ -22,7 +22,7 @@ final class NailedToken: TKToken, TKTokenDelegate {
     }
 
     func createSession(_ token: TKToken) throws -> TKTokenSession {
-        guard configuration.configurationData == TokenXPC.version,
+        guard TokenXPC.Mode(data: configuration.configurationData) != nil,
               let cert = configuration.keychainItems.compactMap({ $0 as? TKTokenKeychainCertificate }).first,
               let certificate = SecCertificateCreateWithData(nil, cert.data as CFData)
         else { throw TKError(.corruptedData) }

@@ -63,3 +63,44 @@ Choose **Launch at Login** in the installed Bridge to opt in. Approve in
 System Settings if prompted. This applies only to Bridge. Configure upstream
 nailed separately or start it manually before testing. To stop automatic
 launch, turn off the same switch before quitting Bridge.
+
+## Signing mode (0.5.0)
+
+Choose **Settings → Ask for PIN every time** to register without Touch ID.
+After confirmation Bridge removes its own saved PIN for that certificate if
+present. Each signature requires a fresh PIN in a secure prompt (30 seconds).
+Any app may trigger a request. Cancel unexpected prompts. Bridge keeps only
+the public certificate fingerprint for manual registration recovery.
+Choose **Touch ID** to verify and save the PIN again. Existing Touch ID
+registrations retain their mode on upgrade.
+
+## Enter a PIN for one signature
+
+In Touch ID mode, select **Enter PIN once** just before connecting. The next matching request within 60 seconds
+opens a secure field for up to 30 seconds. Any application can request a
+signature. Cancel unexpected prompts. Cancellation, timeout and an incorrect
+PIN consume the attempt. The next request uses Touch ID as usual. No manual
+PIN is saved or sent to the extension. The existing Keychain entry is unchanged.
+Cancelling Touch ID never opens the manual prompt automatically.
+
+If macOS drops the token registration during an upgrade, use **Restore Token
+Registration** or launch the app once with `--restore-registration`. This
+requires a matching public fingerprint in manual mode. Touch ID mode requires a matching saved entry for the verified nailed certificate and
+checks existence without requesting the PIN. It never replaces a different
+registration. It cannot validate a PIN or repair an invalid biometric binding.
+
+## 0.4.0 menu
+
+The outlined N chip opens a Russian-language status panel. The summary checks the
+nailed protocol, certificate and registered identity, signer response and local
+biometric availability. It does not test a VPN connection or verify the saved
+PIN. Use «Ввести PIN один раз» to arm one manual request. The countdown comes
+from the signer. «Диагностика» lets you refresh the checks and inspect the
+certificate. Login, enrollment, restoration and removal are in the gear menu.
+
+## 0.4.1 language
+
+Open the gear menu and choose Language / Язык. System default uses the first
+supported language in macOS preferences, falling back to English. Русский and
+English override this for Bridge until you select System default again.
+The choice applies to the menu and new Bridge prompts. macOS controls its own dialogs.

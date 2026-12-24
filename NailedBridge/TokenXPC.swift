@@ -12,7 +12,17 @@ import Foundation
 enum TokenXPC {
     static let host = "io.github.olegman.NailedBridge"
     static let groupSuffix = "." + host + ".XPC"
-    static let version = Data("xpc-v1".utf8)
+    enum Mode: String {
+        case touchID = "xpc-v1" // Existing registrations
+        case manual = "xpc-manual-v1"
+
+        var data: Data { Data(rawValue.utf8) }
+
+        init?(data: Data?) {
+            guard let data, let value = String(data: data, encoding: .utf8) else { return nil }
+            self.init(rawValue: value)
+        }
+    }
     static let driverID = host + ".Token"
     static let instance = "identity"
 
